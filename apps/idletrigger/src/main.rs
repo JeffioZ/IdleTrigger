@@ -4670,7 +4670,7 @@ fn try_system_action(action: &str) -> Result<(), String> {
                         "cli_error_sleep_unavailable"
                     }));
                 }
-                if SetSuspendState(action == "hibernate", false, false) {
+                if SetSuspendState(u8::from(action == "hibernate"), 0, 0) != 0 {
                     Ok(())
                 } else {
                     let error = windows::core::Error::from_thread();

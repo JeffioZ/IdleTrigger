@@ -79,17 +79,17 @@ jobs:
         run: cargo build --locked --release --features devtools --target x86_64-pc-windows-msvc
 
   msrv:
-    name: Rust 1.88 compatibility
+    name: Rust 1.95 compatibility
     runs-on: windows-latest
     timeout-minutes: 15
     env:
-      RUSTUP_TOOLCHAIN: '1.88.0'
+      RUSTUP_TOOLCHAIN: '1.95.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Install minimum supported Rust
-        run: rustup toolchain install 1.88.0 --profile minimal --target x86_64-pc-windows-msvc,i686-pc-windows-msvc
+        run: rustup toolchain install 1.95.0 --profile minimal --target x86_64-pc-windows-msvc,i686-pc-windows-msvc
       - name: Check both architectures on minimum Rust
         run: |
           cargo check --locked --workspace --all-targets --all-features --target x86_64-pc-windows-msvc

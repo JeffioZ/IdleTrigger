@@ -1482,9 +1482,12 @@ mod tests {
 }
 
 // ===== Out-of-process Shell verb host (ctxselection) ======================
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::ffi::c_void;
-use windows::Win32::Foundation::{CLASS_E_NOAGGREGATION, E_FAIL, E_POINTER, POINT};
+use std::sync::Mutex;
+use windows::Win32::Foundation::{
+    CLASS_E_NOAGGREGATION, E_FAIL, E_POINTER, POINT, RPC_E_WRONG_THREAD,
+};
 use windows::Win32::System::Com::*;
 use windows::Win32::UI::Shell::{
     IExecuteCommand, IExecuteCommand_Impl, IInitializeCommand, IInitializeCommand_Impl,
@@ -1526,7 +1529,47 @@ fn release_startup() {
     });
 }
 
-// Keep Shell proxies, RefCell state and server lifetime on the STA thread.
+struct StaInterface<T> {
+    thread_id: u32,
+    value: std::mem::ManuallyDrop<T>,
+}
+
+// SAFETY: `CopyCommand` disables agility (`Agile = false`) inside an STA
+// local server, so COM keeps calls and final release on the STA thread.
+// Access and drop check `GetCurrentThreadId() == self.thread_id` before
+// touching the wrapped COM interface.
+unsafe impl<T> Send for StaInterface<T> {}
+unsafe impl<T> Sync for StaInterface<T> {}
+
+impl<T> StaInterface<T> {
+    fn new(value: T) -> Self {
+        Self {
+            thread_id: unsafe { windows::Win32::System::Threading::GetCurrentThreadId() },
+            value: std::mem::ManuallyDrop::new(value),
+        }
+    }
+
+    fn clone_on_sta(&self) -> Option<T>
+    where
+        T: Clone,
+    {
+        if unsafe { windows::Win32::System::Threading::GetCurrentThreadId() } == self.thread_id {
+            Some((*self.value).clone())
+        } else {
+            None
+        }
+    }
+}
+
+impl<T> Drop for StaInterface<T> {
+    fn drop(&mut self) {
+        if unsafe { windows::Win32::System::Threading::GetCurrentThreadId() } == self.thread_id {
+            unsafe { std::mem::ManuallyDrop::drop(&mut self.value) };
+        }
+    }
+}
+
+// Keep Shell proxies, state and server lifetime on the STA thread.
 // windows-rs otherwise supplies the free-threaded marshaler by default.
 #[implement(
     IExecuteCommand,
@@ -1536,8 +1579,8 @@ fn release_startup() {
 )]
 struct CopyCommand {
     class: usize,
-    rule_id: RefCell<Option<String>>,
-    selection: RefCell<Option<IShellItemArray>>,
+    rule_id: Mutex<Option<String>>,
+    selection: Mutex<Option<StaInterface<IShellItemArray>>>,
 }
 
 fn rule_id_from_command(command: &str) -> Option<String> {
@@ -1561,13 +1604,14 @@ impl IInitializeCommand_Impl for CopyCommand_Impl {
         _: Ref<StructuredStorage::IPropertyBag>,
     ) -> windows::core::Result<()> {
         if self.class == RULE_CLASS {
-            *self.rule_id.borrow_mut() = None;
+            let mut rule_id = crate::runtime::lock(&self.rule_id);
+            *rule_id = None;
             if command.is_null() {
                 return Err(E_POINTER.into());
             }
             let command =
                 unsafe { command.to_string() }.map_err(|_| windows::core::Error::from(E_FAIL))?;
-            *self.rule_id.borrow_mut() = Some(rule_id_from_command(&command).ok_or(E_FAIL)?);
+            *rule_id = Some(rule_id_from_command(&command).ok_or(E_FAIL)?);
         }
         Ok(())
     }
@@ -1576,14 +1620,27 @@ impl IInitializeCommand_Impl for CopyCommand_Impl {
 impl Drop for CopyCommand {
     fn drop(&mut self) {
         // Release proxies before the last server reference.
-        self.selection.get_mut().take();
+        match self.selection.get_mut() {
+            Ok(slot) => {
+                slot.take();
+            }
+            Err(poisoned) => {
+                poisoned.into_inner().take();
+            }
+        }
         release_server();
     }
 }
 
 impl IObjectWithSelection_Impl for CopyCommand_Impl {
     fn SetSelection(&self, selection: Ref<IShellItemArray>) -> windows::core::Result<()> {
-        *self.selection.borrow_mut() = selection.cloned();
+        // Drop any previous COM proxy outside the lock so STA re-entrancy
+        // during out-of-proc Release cannot deadlock on self.selection.
+        let previous = std::mem::replace(
+            &mut *crate::runtime::lock(&self.selection),
+            selection.cloned().map(StaInterface::new),
+        );
+        drop(previous);
         Ok(())
     }
 
@@ -1596,7 +1653,11 @@ impl IObjectWithSelection_Impl for CopyCommand_Impl {
             return Err(E_POINTER.into());
         }
         unsafe { *result = std::ptr::null_mut() };
-        let selection = self.selection.borrow().clone().ok_or(E_FAIL)?;
+        let selection = {
+            let guard = crate::runtime::lock(&self.selection);
+            let slot = guard.as_ref().ok_or(E_FAIL)?;
+            slot.clone_on_sta().ok_or(RPC_E_WRONG_THREAD)?
+        };
         unsafe { selection.query(iid, result).ok() }
     }
 }
@@ -1622,10 +1683,14 @@ impl IExecuteCommand_Impl for CopyCommand_Impl {
     }
 
     fn Execute(&self) -> windows::core::Result<()> {
-        let selection = self.selection.borrow().clone().ok_or(E_FAIL)?;
+        let selection = {
+            let guard = crate::runtime::lock(&self.selection);
+            let slot = guard.as_ref().ok_or(E_FAIL)?;
+            slot.clone_on_sta().ok_or(RPC_E_WRONG_THREAD)?
+        };
         let paths = selection_paths(&selection)?;
         let success = if self.class == RULE_CLASS {
-            let id = self.rule_id.borrow().clone().ok_or(E_FAIL)?;
+            let id = crate::runtime::lock(&self.rule_id).clone().ok_or(E_FAIL)?;
             crate::ctxexec::rule_selection(&id, &paths)
         } else {
             crate::ctxexec::copy_selection(FORMATS[self.class], &paths)
@@ -1677,8 +1742,8 @@ impl IClassFactory_Impl for Factory_Impl {
         }
         let command: IUnknown = CopyCommand {
             class: self.class,
-            rule_id: RefCell::new(None),
-            selection: RefCell::new(None),
+            rule_id: Mutex::new(None),
+            selection: Mutex::new(None),
         }
         .into();
         release_startup();
@@ -1830,6 +1895,69 @@ mod selection_tests {
                 canonical(&selection_paths(&selection).unwrap()),
                 canonical(&expected)
             );
+        }
+    }
+
+    #[test]
+    fn copy_command_is_non_agile_and_roundtrips_selection() {
+        const IID_IAGILE_OBJECT: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90);
+        unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+            struct Apartment;
+            impl Drop for Apartment {
+                fn drop(&mut self) {
+                    unsafe { CoUninitialize() };
+                }
+            }
+            let _apartment = Apartment;
+
+            // Keep server count above zero during CopyCommand::drop so this
+            // unit test does not post WM_QUIT onto the runner thread.
+            CoAddRefServerProcess();
+            CoAddRefServerProcess();
+            {
+                let command: IUnknown = CopyCommand {
+                    class: 0,
+                    rule_id: Mutex::new(None),
+                    selection: Mutex::new(None),
+                }
+                .into();
+
+                let _exec: IExecuteCommand = command.cast().unwrap();
+                let _init: IInitializeCommand = command.cast().unwrap();
+                let with_sel: IObjectWithSelection = command.cast().unwrap();
+
+                let mut agile = std::ptr::null_mut();
+                assert_eq!(
+                    command.query(&IID_IAGILE_OBJECT, &mut agile),
+                    windows::Win32::Foundation::E_NOINTERFACE
+                );
+                assert!(agile.is_null());
+
+                let mut pidl = std::ptr::null_mut();
+                let exe = std::env::current_exe().unwrap();
+                SHParseDisplayName(
+                    &windows::core::HSTRING::from(exe.to_str().unwrap()),
+                    None,
+                    &mut pidl,
+                    0,
+                    None,
+                )
+                .unwrap();
+                let selection = SHCreateShellItemArrayFromIDLists(&[pidl as *const _]);
+                CoTaskMemFree(Some(pidl.cast()));
+                let selection = selection.unwrap();
+
+                with_sel.SetSelection(&selection).unwrap();
+                let roundtrip: IShellItemArray = with_sel.GetSelection().unwrap();
+                assert_eq!(roundtrip.GetCount().unwrap(), 1);
+
+                // Replacing and clearing selection must release the previous proxy cleanly.
+                with_sel.SetSelection(&selection).unwrap();
+                with_sel.SetSelection(None).unwrap();
+                assert!(with_sel.GetSelection::<IShellItemArray>().is_err());
+            }
+            CoReleaseServerProcess();
         }
     }
 }

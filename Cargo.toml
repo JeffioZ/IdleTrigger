@@ -5,18 +5,18 @@ members = ["apps/idletrigger", "crates/core"]
 [workspace.package]
 version = "2.8.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.95"
 license = "MIT"
 
 [workspace.dependencies]
 idletrigger-core = { path = "crates/core" }
 winresource = "0.1.34"
-toml_edit = { version = "0.25.19", features = ["serde"] }
+toml_edit = { version = "0.25.21", features = ["serde"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 # Only alloc-backed bindings are needed; keep optional std/async helpers out.
-windows-core = { version = "0.62.2", default-features = false }
-windows = { version = "0.62.2", default-features = false, features = [
+windows-core = { version = "0.101.0", default-features = false, features = ["proc-macros"] }
+windows = { version = "0.101.0", default-features = false, features = [
     "UI_ViewManagement",
     "Win32_System_WinRT",
     "Win32_Foundation",

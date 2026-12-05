@@ -1095,9 +1095,7 @@ impl Snapshot {
                         snapshot, &mut entry,
                     ) {
                         if err.code()
-                            != windows::core::HRESULT::from_win32(
-                                windows::Win32::Foundation::ERROR_NO_MORE_FILES.0,
-                            )
+                            != windows::Win32::Foundation::ERROR_NO_MORE_FILES.to_hresult()
                         {
                             let _ = CloseHandle(snapshot);
                             return None; // A partial list must not manufacture process exits.

@@ -3034,11 +3034,7 @@ fn browse_for_folder() {
                 }
             }
             if let Err(err) = dialog.Show(Some(mgr())) {
-                if err.code()
-                    == windows::core::HRESULT::from_win32(
-                        windows::Win32::Foundation::ERROR_CANCELLED.0,
-                    )
-                {
+                if err.code() == windows::Win32::Foundation::ERROR_CANCELLED.to_hresult() {
                     return Ok(None);
                 }
                 return Err(err);

@@ -1,8 +1,8 @@
 # Development / 开发
 
-IdleTrigger uses Rust 1.88+ (the workspace `rust-version`), native Win32 controls, and GDI+ drawing. MSVC runtime code is linked statically; runtime imports are Windows system DLLs. Supported targets are x64 and x86 MSVC, with Windows 10 1607 / Server 2016 as the API baseline.
+IdleTrigger uses Rust 1.95+ (the workspace `rust-version`), native Win32 controls, and GDI+ drawing. MSVC runtime code is linked statically; runtime imports are Windows system DLLs. Supported targets are x64 and x86 MSVC, with Windows 10 1607 / Server 2016 as the API baseline.
 
-IdleTrigger 使用 Rust 1.88+（见 workspace `rust-version`）、原生 Win32 控件和 GDI+ 绘制。MSVC 运行库静态链接，运行时依赖 Windows 系统 DLL。支持 x64、x86 MSVC，API 基线为 Windows 10 1607 / Server 2016。
+IdleTrigger 使用 Rust 1.95+（见 workspace `rust-version`）、原生 Win32 控件和 GDI+ 绘制。MSVC 运行库静态链接，运行时依赖 Windows 系统 DLL。支持 x64、x86 MSVC，API 基线为 Windows 10 1607 / Server 2016。
 
 ## Layout / 目录
 
@@ -92,9 +92,9 @@ CI follows stable Rust and uses `--locked` to prevent implicit dependency change
 
 CI 使用 stable Rust，通过 `--locked` 阻止隐式依赖变更；双架构启用全部功能运行测试，用 `.github/scripts/verify-windows-artifact.ps1` 检查正式产物，再构建诊断版。产物检查覆盖 PE 架构、GUI 子系统、版本字段、manifest 标记、DLL 导入及诊断开关排除，不能替代最低支持 Windows 版本上的运行验证。
 
-CI also checks both architectures with Rust 1.88.0, the declared minimum version. Resolver 3 prefers compatible dependencies during updates; `Cargo.lock` still pins actual versions. Stable CI and releases share dependency caches, written only by the master branch. CI disables incremental compilation to avoid caching disposable incremental state. Releases use the stable compiler available at build time, so byte-identical output across compiler updates is not guaranteed.
+CI also checks both architectures with Rust 1.95.0, the declared minimum version. Resolver 3 prefers compatible dependencies during updates; `Cargo.lock` still pins actual versions. Stable CI and releases share dependency caches, written only by the master branch. CI disables incremental compilation to avoid caching disposable incremental state. Releases use the stable compiler available at build time, so byte-identical output across compiler updates is not guaranteed.
 
-CI 另用声明的最低版本 Rust 1.88.0 检查双架构编译。Resolver 3 在更新依赖时优先选择兼容最低 Rust 版本的依赖，实际版本仍由 `Cargo.lock` 锁定。stable CI 和发布共用依赖缓存，仅 master 分支写入；CI 关闭增量编译以减少无效缓存。发布使用构建当时的 stable 编译器，跨编译器版本不保证产物字节完全一致。
+CI 另用声明的最低版本 Rust 1.95.0 检查双架构编译。Resolver 3 在更新依赖时优先选择兼容最低 Rust 版本的依赖，实际版本仍由 `Cargo.lock` 锁定。stable CI 和发布共用依赖缓存，仅 master 分支写入；CI 关闭增量编译以减少无效缓存。发布使用构建当时的 stable 编译器，跨编译器版本不保证产物字节完全一致。
 
 ## Diagnostics / 诊断
 

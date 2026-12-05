@@ -52,8 +52,7 @@ fn running_named(mutex: &str, legacy_event: &str) -> Result<bool, String> {
                 let _ = unsafe { CloseHandle(handle) };
                 return Ok(true);
             }
-            Err(err)
-                if err.code() == windows::core::HRESULT::from_win32(ERROR_FILE_NOT_FOUND.0) => {}
+            Err(err) if err.code() == ERROR_FILE_NOT_FOUND.to_hresult() => {}
             Err(err) => return Err(err.to_string()),
         }
     }
