@@ -119,6 +119,11 @@ static CONTROLS: Mutex<Option<HashMap<isize, Tracked>>> = Mutex::new(None);
 // "there was recent mouse input" is a session-wide fact, not per-window.
 static FOCUS_VISIBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Returns true when keyboard navigation cues (focus frames) should be shown.
+pub fn focus_visible() -> bool {
+    FOCUS_VISIBLE.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 pub fn keyboard_navigation() {
     FOCUS_VISIBLE.store(true, std::sync::atomic::Ordering::SeqCst);
 }
@@ -197,9 +202,26 @@ unsafe extern "system" fn cue_proc(
                     Some(LPARAM(&mut rect as *mut _ as isize)),
                 ); // EM_GETRECT
                 let p = crate::theme::palette();
-                crate::paint::fill_rect(dc, &rect, p.surface);
+                let enabled =
+                    windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(control).as_bool();
+                crate::paint::fill_rect(
+                    dc,
+                    &rect,
+                    if enabled {
+                        p.surface
+                    } else {
+                        p.disabled_surface
+                    },
+                );
                 SetBkMode(dc, TRANSPARENT);
-                SetTextColor(dc, windows::Win32::Foundation::COLORREF(p.muted));
+                SetTextColor(
+                    dc,
+                    windows::Win32::Foundation::COLORREF(if enabled {
+                        p.muted
+                    } else {
+                        p.disabled_text
+                    }),
+                );
                 let font = SendMessageW(control, WM_GETFONT, None, None);
                 SelectObject(dc, HGDIOBJ(font.0 as *mut _));
                 let key = *(data as *const &'static str);
@@ -709,7 +731,13 @@ pub fn refresh_tooltip_geometry(parent: HWND) {
             tip,
             TTM_SETMAXTIPWIDTH,
             None,
-            Some(LPARAM(crate::scale_pub(480) as isize)),
+            Some(LPARAM(crate::scale_pub(380) as isize)),
+        );
+        SendMessageW(
+            tip,
+            WM_SETFONT,
+            Some(WPARAM(crate::kit::fonts::body().0 as usize)),
+            Some(LPARAM(0)),
         );
         let mut child = GetWindow(parent, GW_CHILD).unwrap_or_default();
         while !child.is_invalid() {
@@ -759,7 +787,13 @@ pub fn form_tooltips(parent: HWND, bindings: &[(usize, &str)]) {
             tip,
             TTM_SETMAXTIPWIDTH,
             None,
-            Some(LPARAM(crate::scale_pub(480) as isize)),
+            Some(LPARAM(crate::scale_pub(380) as isize)),
+        );
+        SendMessageW(
+            tip,
+            WM_SETFONT,
+            Some(WPARAM(crate::kit::fonts::body().0 as usize)),
+            Some(LPARAM(0)),
         );
         for (id, key) in bindings {
             let Ok(control) = GetDlgItem(Some(parent), *id as i32) else {

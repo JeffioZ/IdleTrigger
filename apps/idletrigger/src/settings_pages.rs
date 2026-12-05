@@ -177,13 +177,16 @@ pub(crate) fn power_page_spec() -> Vec<crate::kit::spec::ControlSpec> {
             "settings_battery_allowed",
             (ROW_X, 190, ROW_W, CHECK_H),
         ),
-        ControlSpec::label(
+        ControlSpec::notify_label(
             ID_BATTERY_LBL,
-            Text::Key("settings_battery_threshold"),
-            FontRole::Body,
-            (ROW_X, 230, 640 - 64 - 8 - ROW_X, 22),
+            "settings_battery_threshold",
+            (ROW_X, 230, ROW_RIGHT - FIELD_W - GAP - ROW_X, 22),
         ),
-        ControlSpec::edit(ID_BATTERY_THRESH, (640 - 64, 224, FIELD_W, FIELD_H), true),
+        ControlSpec::edit(
+            ID_BATTERY_THRESH,
+            (ROW_RIGHT - FIELD_W, 224, FIELD_W, FIELD_H),
+            true,
+        ),
         ControlSpec::card(CARD_BASE + 1, (CONTENT_X, 300, CARD_W, 124)),
         ControlSpec::label(
             ID_IDLE_TITLE,
@@ -233,10 +236,9 @@ pub(crate) fn power_page_spec() -> Vec<crate::kit::spec::ControlSpec> {
             true,
         ));
     }
-    specs.push(ControlSpec::label(
+    specs.push(ControlSpec::notify_label(
         ID_IDLE_ACTION_LBL,
-        Text::Key("settings_idle_action"),
-        FontRole::Body,
+        "settings_idle_action",
         (ROW_X, 388, 276, 22),
     ));
     specs.push(ControlSpec::combo(
@@ -293,31 +295,23 @@ pub(crate) fn theme_page_spec() -> Vec<crate::kit::spec::ControlSpec> {
             FontRole::Section,
             (CONTENT_X, SECTION_TOP, CARD_W, SECTION_TITLE_H),
         ),
-        ControlSpec::label(
+        ControlSpec::notify_label(
             ID_THEME_MODE_LBL,
-            Text::Key("settings_theme_mode"),
-            FontRole::Body,
+            "settings_theme_mode",
             (ROW_X, 128, 208, 22),
         ),
         ControlSpec::combo(ID_THEME_MODE, (420, 122, 220, FIELD_H), theme_mode_labels),
-        ControlSpec::label(
+        ControlSpec::notify_label(
             ID_LIGHT_TIME_LBL,
-            Text::Key("settings_light_time"),
-            FontRole::Body,
+            "settings_light_time",
             (ROW_X, 168, 104, 22),
         ),
-        ControlSpec::edit(ID_LIGHT_TIME, (308, 162, 104, FIELD_H), false),
-        ControlSpec::label(
-            ID_DARK_TIME_LBL,
-            Text::Key("settings_dark_time"),
-            FontRole::Body,
-            (428, 168, 104, 22),
-        ),
+        ControlSpec::edit(ID_LIGHT_TIME, (306, 162, 104, FIELD_H), false),
+        ControlSpec::notify_label(ID_DARK_TIME_LBL, "settings_dark_time", (426, 168, 104, 22)),
         ControlSpec::edit(ID_DARK_TIME, (536, 162, 104, FIELD_H), false),
-        ControlSpec::label(
+        ControlSpec::notify_label(
             ID_LOCATION_LBL,
-            Text::Key("settings_location_source"),
-            FontRole::Body,
+            "settings_location_source",
             (ROW_X, 168, 208, 22),
         ),
         ControlSpec::combo(
@@ -372,13 +366,16 @@ pub(crate) fn theme_page_spec() -> Vec<crate::kit::spec::ControlSpec> {
 pub(crate) fn appearance_page_spec() -> Vec<crate::kit::spec::ControlSpec> {
     let (slot0, w0) = row_slot(ROW_W, 2, 0);
     let (slot1, w1) = row_slot(ROW_W, 2, 1);
+    let restore_hint_h = if crate::i18n_is_chinese() { 22 } else { 42 };
+    let hint_y = 206 + BTN_H + 6;
+    let card_h = hint_y + restore_hint_h + CARD_PAD_Y - SECTION_TOP;
     vec![
-        ControlSpec::card(CARD_BASE + 4, (CONTENT_X, SECTION_TOP, CARD_W, 184)),
+        ControlSpec::card(CARD_BASE + 4, (CONTENT_X, SECTION_TOP, CARD_W, card_h)),
         ControlSpec::label(
             ID_COL_LIGHT,
             Text::Key("settings_light_side"),
             FontRole::Section,
-            (264, 98, 182, 22),
+            (268, 98, 182, 22),
         ),
         ControlSpec::label(
             ID_COL_DARK,
@@ -386,25 +383,23 @@ pub(crate) fn appearance_page_spec() -> Vec<crate::kit::spec::ControlSpec> {
             FontRole::Section,
             (458, 98, 182, 22),
         ),
-        ControlSpec::label(
+        ControlSpec::notify_label(
             ID_ROW_WALL_LBL,
-            Text::Key("settings_row_wallpaper"),
-            FontRole::Body,
+            "settings_row_wallpaper",
             // 64px: the English "Wallpaper" measures ~61px and would
             // clip mid-glyph in the old 56px slot.
             (ROW_X, 132, 64, 22),
         ),
-        ControlSpec::combo_rows(ID_LIGHT_WALL, (264, 126, 182, FIELD_H), wall_pick_rows),
+        ControlSpec::combo_rows(ID_LIGHT_WALL, (268, 126, 182, FIELD_H), wall_pick_rows),
         ControlSpec::combo_rows(ID_DARK_WALL, (458, 126, 182, FIELD_H), wall_pick_rows),
-        ControlSpec::label(
+        ControlSpec::notify_label(
             ID_ROW_CURSOR_LBL,
-            Text::Key("settings_row_cursor"),
-            FontRole::Body,
+            "settings_row_cursor",
             (ROW_X, 172, 64, 22),
         ),
         ControlSpec::combo_rows(
             ID_LIGHT_CURSOR,
-            (264, 166, 182, FIELD_H),
+            (268, 166, 182, FIELD_H),
             cursor_choice_rows,
         ),
         ControlSpec::combo_rows(ID_DARK_CURSOR, (458, 166, 182, FIELD_H), cursor_choice_rows),
@@ -413,12 +408,12 @@ pub(crate) fn appearance_page_spec() -> Vec<crate::kit::spec::ControlSpec> {
         ControlSpec::button(
             ID_RESTORE_PREV,
             "settings_restore_prev",
-            (ROW_X + slot0, 206, w0, FIELD_H),
+            (ROW_X + slot0, 206, w0, BTN_H),
         ),
         ControlSpec::button(
             ID_RESTORE_DEFAULT,
             "settings_restore_default",
-            (ROW_X + slot1, 206, w1, FIELD_H),
+            (ROW_X + slot1, 206, w1, BTN_H),
         ),
         // Muted caption under the disabled restore button: explains when a
         // pre-change snapshot appears (tooltips cannot fire on disabled
@@ -427,7 +422,7 @@ pub(crate) fn appearance_page_spec() -> Vec<crate::kit::spec::ControlSpec> {
             ID_RESTORE_HINT,
             Text::Key("settings_restore_hint"),
             FontRole::Body,
-            (ROW_X, 244, ROW_W, 22),
+            (ROW_X, hint_y, ROW_W, restore_hint_h),
         ),
     ]
 }
@@ -455,12 +450,7 @@ pub(crate) fn app_page_spec(hwnd: HWND) -> Vec<crate::kit::spec::ControlSpec> {
             FontRole::Section,
             (CONTENT_X, SECTION_TOP, CARD_W, SECTION_TITLE_H),
         ),
-        ControlSpec::label(
-            ID_LANGUAGE_LBL,
-            Text::Key("settings_language"),
-            FontRole::Body,
-            (ROW_X, 128, 208, 22),
-        ),
+        ControlSpec::notify_label(ID_LANGUAGE_LBL, "settings_language", (ROW_X, 128, 208, 22)),
         ControlSpec::combo(ID_LANGUAGE, (420, 122, 220, FIELD_H), language_labels),
         ControlSpec::checkbox(ID_HOTKEYS, "menu_hotkeys", (ROW_X, 162, ROW_W, CHECK_H)),
         ControlSpec::checkbox(ID_AUTOSTART, "menu_autostart", (ROW_X, 196, ROW_W, CHECK_H)),
@@ -497,14 +487,14 @@ pub(crate) fn app_page_spec(hwnd: HWND) -> Vec<crate::kit::spec::ControlSpec> {
             ID_PROJECT_HOME_LBL,
             Text::Key("settings_project_home_label"),
             FontRole::Body,
-            (CONTENT_X, 384, label_w, 22),
+            (CONTENT_X, 378, label_w, 20),
         ),
         // Go renders the URL as an underlined accent-colored text link with
         // a hand cursor (DrawTextLink), not a button.
         ControlSpec::link(
             ID_PROJECT_HOME,
             PROJECT_URL,
-            (link_x, 384, url_w.min(CONTENT_RIGHT - link_x), 22),
+            (link_x, 376, url_w.min(CONTENT_RIGHT - link_x), 22),
         ),
     ]
 }
@@ -583,7 +573,7 @@ pub(crate) struct ThemeFlow {
 }
 
 pub(crate) fn theme_flow() -> ThemeFlow {
-    let hint_h = if crate::i18n_is_chinese() { 22 } else { 40 };
+    let hint_h = if crate::i18n_is_chinese() { 22 } else { 42 };
     // Schedule card: top 114, last row (the hint) spans 230..230+hint_h,
     // then the bottom card pad closes the face.
     let schedule_card_h = 230 + hint_h + CARD_PAD_Y - 114;

@@ -954,13 +954,29 @@ pub fn draw_scrollbar(
     pressed: bool,
 ) {
     let p = crate::theme::palette();
-    // The track merges into the list face (surface) at rest - a tinted
-    // rail read as a mismatched background stripe next to the list.
-    let track_color = if hovered { p.hover_surface } else { p.surface };
+    draw_scrollbar_on(dc, track, thumb, radius, hovered, pressed, p.surface);
+}
+
+pub fn draw_scrollbar_on(
+    dc: HDC,
+    track: &RECT,
+    thumb: &RECT,
+    radius: i32,
+    hovered: bool,
+    pressed: bool,
+    surface_bg: u32,
+) {
+    let p = crate::theme::palette();
+    // The track merges into its host face (surface or elevated) at rest.
+    let track_color = if hovered { p.hover_surface } else { surface_bg };
     let color = if pressed {
         p.accent_pressed
     } else if hovered {
-        p.text2
+        if crate::theme_contrast::active() {
+            p.accent
+        } else {
+            p.text2
+        }
     } else {
         p.border
     };

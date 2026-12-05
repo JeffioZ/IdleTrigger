@@ -62,8 +62,10 @@ pub struct Palette {
     /// Off-state switch track while hovered: a strong step toward the
     /// accent so the hover reads at a glance.
     pub switch_track_hover: u32,
-    /// Accent track while hovered: a lighter step off the resting accent.
+    /// Accent track while hovered: a distinct step off the resting accent.
     pub switch_track_on_hover: u32,
+    /// Amber/warning indicator ink (e.g. paused/override status dots).
+    pub warning: u32,
 }
 
 const LIGHT_PALETTE: Palette = Palette {
@@ -80,7 +82,7 @@ const LIGHT_PALETTE: Palette = Palette {
     disabled_surface: 0x00F5F2EE, // RGB(238,242,245)
     accent: 0x00B57600,           // RGB(0,118,181)
     accent_hover: 0x00A36A00,     // RGB(0,106,163)
-    accent_pressed: 0x00855500,   // RGB(0,85,133)
+    accent_pressed: 0x006E4600,   // RGB(0,70,110) - deeper than switch_track_on_hover
     selected: 0x00B57600,
     selected_hover: 0x00A36A00,
     accent_text: 0x00FFFFFF,
@@ -101,14 +103,15 @@ const LIGHT_PALETTE: Palette = Palette {
     tooltip_text: 0x00241E19,
     switch_track: 0x006A625A,          // RGB(90,98,106)
     switch_track_hover: 0x00A58C6E,    // RGB(110,140,165) - gray tinted toward accent
-    switch_track_on_hover: 0x00845500, // RGB(0,85,132) - a pressed-depth accent step
+    switch_track_on_hover: 0x00845500, // RGB(0,85,132) - distinct step between accent and accent_pressed
+    warning: 0x0000_78C8,              // RGB(200,120,0)
 };
 
 const DARK_PALETTE: Palette = Palette {
     window_bg: 0x002A2420,        // RGB(32,36,42)
     surface: 0x0036302B,          // RGB(43,48,54)
     elevated: 0x00433B34,         // RGB(52,59,67)
-    hover_surface: 0x00453D36,    // RGB(54,61,69)
+    hover_surface: 0x0052483F,    // RGB(63,72,82) - clear step above both surface and elevated
     border: 0x008E8072,           // RGB(114,128,142)
     subtle_border: 0x004D443C,    // RGB(60,68,77)
     text: 0x00FAF7F4,             // RGB(244,247,250)
@@ -118,28 +121,29 @@ const DARK_PALETTE: Palette = Palette {
     disabled_surface: 0x0028231F, // RGB(31,35,40) - inset ~12 steps under the card surface; at ~3 steps (40,44,49) the disabled well vanished into the dark card
     accent: 0x00B4780A,           // RGB(10,120,180)
     accent_hover: 0x00CB8B0C,     // RGB(12,139,203)
-    accent_pressed: 0x009D6806,   // RGB(6,104,157)
+    accent_pressed: 0x007E5204,   // RGB(4,82,126)
     selected: 0x00B4780A,
-    selected_hover: 0x00B67B08, // Keep white button labels readable on hover.
+    selected_hover: 0x009A6606, // RGB(6,102,154) - visible step while keeping white labels >=6:1
     accent_text: 0x00FFFFFF,
-    link: 0x00ECBC59,                  // RGB(89,188,236), text on dark surfaces.
-    link_hover: 0x00FAD585,            // RGB(133,213,250)
-    link_pressed: 0x00DDA736,          // RGB(54,167,221)
-    focus: 0x00EDCD51,                 // RGB(81,205,237)
-    danger_bg: 0x00423FB8,             // RGB(184,63,66)
-    danger_hover: 0x004446C8,          // RGB(200,68,68)
-    danger_pressed: 0x00373293,        // RGB(147,50,55)
-    danger_border: 0x008082E7,         // RGB(231,130,128)
-    danger_hover_border: 0x00A6AAF1,   // RGB(241,170,166)
+    link: 0x00ECBC59, // RGB(89,188,236), text & accent strokes on dark surfaces.
+    link_hover: 0x00FAD585, // RGB(133,213,250)
+    link_pressed: 0x00DDA736, // RGB(54,167,221)
+    focus: 0x00EDCD51, // RGB(81,205,237)
+    danger_bg: 0x00423FB8, // RGB(184,63,66)
+    danger_hover: 0x004446C8, // RGB(200,68,68)
+    danger_pressed: 0x00373293, // RGB(147,50,55)
+    danger_border: 0x008082E7, // RGB(231,130,128)
+    danger_hover_border: 0x00A6AAF1, // RGB(241,170,166)
     danger_pressed_border: 0x006A69D5, // RGB(213,105,106)
-    danger_text: 0x00FBFAFF,           // RGB(255,250,251)
-    danger_surface_text: 0x009796F2,   // RGB(242,150,151)
-    danger_focus: 0x00E3E5FF,          // RGB(255,229,227)
-    tooltip_bg: 0x00433B34,            // RGB(52,59,67)
+    danger_text: 0x00FBFAFF, // RGB(255,250,251)
+    danger_surface_text: 0x009796F2, // RGB(242,150,151)
+    danger_focus: 0x00E3E5FF, // RGB(255,229,227)
+    tooltip_bg: 0x00433B34, // RGB(52,59,67)
     tooltip_text: 0x00FAF7F4,
     switch_track: 0x0092847A,          // RGB(122,132,146)
     switch_track_hover: 0x00966437,    // RGB(55,100,150) - accent-tinted, darker than rest
-    switch_track_on_hover: 0x00845500, // RGB(0,85,132) - a pressed-depth accent step
+    switch_track_on_hover: 0x00DF9D28, // RGB(40,157,223) - brighter lift on hover (>=1.6 vs accent, >=3.0 vs white)
+    warning: 0x001E_96E6,              // RGB(230,150,30)
 };
 
 /// One (surface, disabled-surface) brush pair, shareable across threads.
@@ -218,16 +222,29 @@ pub fn elevated_brush() -> HBRUSH {
     cached_brush(palette().elevated)
 }
 
-/// Applies Windows 11 rounded corners to a borderless popup card (no-op on Win10).
-pub fn apply_popup_chrome(hwnd: HWND) {
+/// Applies Windows 11 rounded corners and themed native border to a borderless
+/// popup card. Returns true when DWM rounded corners took effect (Win11+),
+/// false on Win10 where the client should paint its own outer frame.
+pub fn apply_popup_chrome(hwnd: HWND) -> bool {
     unsafe {
         let round: u32 = 2; // DWMWCP_ROUND
-        let _ = DwmSetWindowAttribute(
+        let rounded = DwmSetWindowAttribute(
             hwnd,
             windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(33),
             &round as *const u32 as *const core::ffi::c_void,
             std::mem::size_of::<u32>() as u32,
-        );
+        )
+        .is_ok();
+        if rounded {
+            let border = palette().border;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(34), // DWMWA_BORDER_COLOR
+                &border as *const u32 as *const core::ffi::c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+        rounded
     }
 }
 
@@ -442,6 +459,11 @@ fn apply_to_all_with_force(force: bool) {
     for hwnd in windows {
         let _dpi = crate::dpi::Scope::window(hwnd);
         apply_to_window(hwnd);
+        if hwnd == crate::warning::hwnd_of_warning()
+            || hwnd == crate::hwnd(&crate::ACTION_WARN_HWND)
+        {
+            apply_popup_chrome(hwnd);
+        }
         retheme_children(hwnd);
         crate::set_window_icons(hwnd, instance);
         unsafe {

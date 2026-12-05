@@ -52,12 +52,12 @@ pub fn create_for_panel(panel: HWND) {
             return;
         }
         TOOLTIP_HWND.store(tip.0 as isize, Ordering::SeqCst);
-        // Multi-line tips wrap at ~360 logical px like the Go tooltips.
+        // Multi-line tips wrap at ~380 logical px (matched with form tooltips).
         let _ = SendMessageW(
             tip,
             TTM_SETMAXTIPWIDTH,
             Some(WPARAM(0)),
-            Some(LPARAM(crate::scale_pub(360) as isize)),
+            Some(LPARAM(crate::scale_pub(380) as isize)),
         );
         retheme();
         // Go ApplyTooltip borrows the panel font (14/400 message font).

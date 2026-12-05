@@ -65,7 +65,8 @@ pub(crate) unsafe fn ensure_created(font: windows::Win32::Graphics::Gdi::HFONT) 
         WARNING.store(warning.0 as isize, Ordering::SeqCst);
         crate::dpi::install(warning);
         theme::apply_to_window(warning);
-        theme::apply_popup_chrome(warning);
+        theme::stamp_current_palette(warning);
+        crate::popups::set_warning_dwm_rounded(theme::apply_popup_chrome(warning));
 
         let warn_text = static_text(&ControlSpec {
             parent: warning,

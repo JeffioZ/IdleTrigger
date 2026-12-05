@@ -85,13 +85,14 @@ pub fn create() {
         crate::ACTION_WARN_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
         crate::dpi::install(hwnd);
         crate::theme::apply_to_window(hwnd);
-        crate::theme::apply_popup_chrome(hwnd);
+        crate::theme::stamp_current_palette(hwnd);
+        set_warning_dwm_rounded(crate::theme::apply_popup_chrome(hwnd));
 
         let text = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             windows::core::w!("STATIC"),
             windows::core::w!(""),
-            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0),
+            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | 0x0080), // SS_NOPREFIX
             s(20),
             s(18),
             s(380),
@@ -239,18 +240,25 @@ pub fn layout_warning(hwnd: HWND, label: HWND, buttons: &[usize]) {
         ReleaseDC(Some(label), dc);
         let body = rect.bottom.max(s(64));
         let _ = MoveWindow(label, s(20), s(18), s(390), body, true);
-        let width =
-            (s(390) - s(8) * buttons.len().saturating_sub(1) as i32) / buttons.len().max(1) as i32;
-        for (index, id) in buttons.iter().enumerate() {
-            if let Ok(button) = GetDlgItem(Some(hwnd), *id as i32) {
+        if buttons.len() == 1 {
+            if let Ok(button) = GetDlgItem(Some(hwnd), buttons[0] as i32) {
+                let btn_w = s(144);
                 let _ = MoveWindow(
                     button,
-                    s(20) + index as i32 * (width + s(8)),
+                    s(20) + s(390) - btn_w,
                     s(34) + body,
-                    width,
+                    btn_w,
                     s(36),
                     true,
                 );
+            }
+        } else {
+            let count = buttons.len().max(1) as i32;
+            for (index, id) in buttons.iter().enumerate() {
+                if let Ok(button) = GetDlgItem(Some(hwnd), *id as i32) {
+                    let (rx, rw) = crate::kit::layout::row_slot(390, count, index as i32);
+                    let _ = MoveWindow(button, s(20 + rx), s(34) + body, s(rw), s(36), true);
+                }
             }
         }
         let _ = SetWindowPos(
@@ -510,16 +518,37 @@ pub fn draw_warning_button(lparam: LPARAM) -> LRESULT {
         let mut text = [0u16; 128];
         let len = windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(item.control, &mut text);
         let p = crate::theme::palette();
-        crate::paint::draw_button(
-            dc,
-            rect,
-            crate::make_font_pub(14, 400),
-            &String::from_utf16_lossy(&text[..len.max(0) as usize]),
-            p,
-            p.elevated,
-            crate::nativeform::control_state(item.control, item.state),
-            crate::paint::control_radius(),
-        );
+        let caption = String::from_utf16_lossy(&text[..len.max(0) as usize]);
+        let mut state = crate::nativeform::control_state(item.control, item.state);
+        if item.control_id as usize == IDC_EXECUTE {
+            crate::paint::draw_button_danger(
+                dc,
+                rect,
+                crate::make_font_pub(14, 400),
+                &caption,
+                p,
+                p.elevated,
+                state,
+                crate::paint::control_radius(),
+            );
+        } else {
+            if matches!(
+                item.control_id as usize,
+                IDC_CANCEL | crate::warning::IDC_WARN_CANCEL
+            ) {
+                state.active = true;
+            }
+            crate::paint::draw_button(
+                dc,
+                rect,
+                crate::make_font_pub(14, 400),
+                &caption,
+                p,
+                p.elevated,
+                state,
+                crate::paint::control_radius(),
+            );
+        }
     };
     unsafe {
         if !crate::nativeform::draw_buffered(item.dc, &item.bounds, paint) {
@@ -529,7 +558,16 @@ pub fn draw_warning_button(lparam: LPARAM) -> LRESULT {
     LRESULT(1)
 }
 
+static WARN_DWM_ROUNDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn set_warning_dwm_rounded(rounded: bool) {
+    WARN_DWM_ROUNDED.store(rounded, Ordering::SeqCst);
+}
+
 /// Paints the elevated popup card surface and hairline border.
+/// On Win11+, DWM paints the rounded native border via DWMWA_BORDER_COLOR so
+/// the client skips the square FrameRect that would otherwise be clipped at
+/// the corners; Win10 keeps the client FrameRect fallback.
 pub unsafe fn paint_warning_frame(hwnd: HWND) {
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FrameRect, PAINTSTRUCT};
@@ -541,9 +579,11 @@ pub unsafe fn paint_warning_frame(hwnd: HWND) {
         let p = crate::theme::palette();
         let _ =
             windows::Win32::Graphics::Gdi::FillRect(hdc, &client, crate::theme::elevated_brush());
-        let border = windows::Win32::Graphics::Gdi::CreateSolidBrush(COLORREF(p.border));
-        let _ = FrameRect(hdc, &client, border);
-        let _ = DeleteObject(HGDIOBJ(border.0));
+        if !WARN_DWM_ROUNDED.load(Ordering::SeqCst) {
+            let border = windows::Win32::Graphics::Gdi::CreateSolidBrush(COLORREF(p.border));
+            let _ = FrameRect(hdc, &client, border);
+            let _ = DeleteObject(HGDIOBJ(border.0));
+        }
         let _ = EndPaint(hwnd, &ps);
     }
 }
@@ -604,18 +644,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const LN_TIMER: usize = 2;
-const SHADOW_INSET: i32 = 10;
+const SHADOW_INSET: i32 = 12;
 const CARD_W: i32 = 140;
 const CARD_H: i32 = 88;
-// Animation curve (Go): enter 120ms, hold 1500ms, exit 90ms.
+// Animation curve: enter 120ms, full hold 1500ms, smooth exit 150ms.
 const ENTER_MS: u128 = 120;
 const HOLD_MS: u128 = 1500;
-const EXIT_MS: u128 = 90;
-/// Hold-phase opacity: a hint of translucency so the card sits softer on
-/// desktop content (≈4%, visually subtle at any background). The entry and
-/// exit curves use this as their endpoint so opacity is continuous across
-/// phase boundaries.
-const HOLD_OPACITY: u8 = 245;
+const EXIT_MS: u128 = 150;
+/// Hold-phase opacity (~92.5% opaque): crisp legibility with a subtle
+/// translucent lift over desktop content.
+const HOLD_OPACITY: u8 = 236;
 
 pub const VK_CAPITAL: i32 = 0x14;
 pub const VK_NUMLOCK: i32 = 0x90;
@@ -761,10 +799,16 @@ fn text_bounds(dc: HDC, font: windows::Win32::Graphics::Gdi::HFONT, text: &str) 
 /// renderSurface + composeSurface).
 #[allow(clippy::chunks_exact_to_as_chunks)]
 fn render_surface(dpi: u32, dark: bool, on: bool, symbol: &str, text: &str) -> Option<Surface> {
-    let scale = |v: i32| -> i32 { ((v as i64 * dpi as i64 + 48) / 96) as i32 };
+    let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
+    let scale = |v: i32| -> i32 { ((v as i64 * eff_dpi as i64 + 48) / 96) as i32 };
     let p = crate::theme::palette();
-    let title_font = notification_font(scale(28), 500);
-    let label_font = notification_font(scale(15), 400);
+    let title_weight = if on {
+        if crate::i18n_is_chinese() { 700 } else { 600 }
+    } else {
+        400
+    };
+    let title_font = notification_font(scale(28), title_weight);
+    let label_font = notification_font(scale(14), 400);
     struct Fonts(
         windows::Win32::Graphics::Gdi::HFONT,
         windows::Win32::Graphics::Gdi::HFONT,
@@ -845,15 +889,12 @@ fn render_surface(dpi: u32, dark: bool, on: bool, symbol: &str, text: &str) -> O
         }
         SetBkMode(dc, TRANSPARENT);
         // Two ink tiers like the rest of the family: the glyph carries the
-        // state (accent when on, muted when off), the caption stays primary.
-        // Accent in BOTH themes - the darker focus ink lost contrast on the
-        // dark surface.
-        let mut ink = p.muted;
-        if on {
-            ink = p.accent;
-        }
-        let mut top = pad + (height - content_h) / 2 - scale(1);
-        for (i, (font, line, color)) in [(title_font, symbol, ink), (label_font, text, p.text)]
+        // state (link/accent ink when on so dark mode keeps >=4.5:1 contrast
+        // over surface, muted when off), caption dims to text2 when off.
+        let ink = if on { p.link } else { p.muted };
+        let caption_ink = if on { p.text } else { p.text2 };
+        let mut top = pad + (height - content_h) / 2 - scale(3);
+        for (i, (font, line, color)) in [(title_font, symbol, ink), (label_font, text, caption_ink)]
             .into_iter()
             .enumerate()
         {
@@ -873,17 +914,48 @@ fn render_surface(dpi: u32, dark: bool, on: bool, symbol: &str, text: &str) -> O
             SelectObject(dc, old_font);
             top = box_.bottom + gap;
         }
+        // Subtle bottom state bar so Num Lock (123) and Scroll Lock (↕) read
+        // ON vs OFF at a glance even in peripheral vision.
+        let bar_w = scale(28);
+        let bar_h = scale(3).max(2);
+        let bar_rect = windows::Win32::Foundation::RECT {
+            left: pad + (width - bar_w) / 2,
+            top: pad + height - scale(8) - bar_h,
+            right: pad + (width + bar_w) / 2,
+            bottom: pad + height - scale(8),
+        };
+        let bar_color = if on { p.link } else { p.subtle_border };
+        match crate::paint::fill_rounded_rect(
+            dc,
+            &bar_rect,
+            (bar_h / 2).max(1),
+            bar_color,
+            bar_color,
+        ) {
+            crate::paint::DrawResult::Completed | crate::paint::DrawResult::MayBeDirty => {}
+            crate::paint::DrawResult::NotStarted => {
+                crate::paint::fill_rect(dc, &bar_rect, bar_color)
+            }
+        }
         let _ = GdiFlush();
 
-        // composeSurface: rounded-rect SDF coverage, border rim, soft shadow.
-        let scale_f = dpi as f64 / 96.0;
+        // composeSurface: rounded-rect SDF coverage, crisp border rim, soft
+        // downward drop shadow. Uses eff_dpi so radius/border follow text scale.
+        let scale_f = eff_dpi as f64 / 96.0;
         let (half_w, half_h) = (sw as f64 / 2.0, sh as f64 / 2.0);
         let (card_hw, card_hh) = (half_w - pad as f64, half_h - pad as f64);
-        // Family corner: control_radius() is dpi::scale(6) - one radius
-        // across cards, wells, chips and this toast.
-        let (radius, sigma) = (6.0 * scale_f, 3.0 * scale_f);
-        let strength = if dark { 0.12 } else { 0.06 };
-        let border = p.subtle_border;
+        let (radius, sigma) = (6.0 * scale_f, 3.5 * scale_f);
+        let hc = crate::theme_contrast::active();
+        let strength = if hc {
+            0.0
+        } else if dark {
+            0.24
+        } else {
+            0.12
+        };
+        let border_w = if hc { 1.5 * scale_f } else { 1.0 * scale_f };
+        let shadow_dy = 2.0 * scale_f;
+        let border = p.border;
         let (bb, bg_, br_) = ((border >> 16) as u8, (border >> 8) as u8, border as u8);
         for y in 0..sh {
             for x in 0..sw {
@@ -892,10 +964,12 @@ fn render_surface(dpi: u32, dark: bool, on: bool, symbol: &str, text: &str) -> O
                 let qy = (py.abs() - card_hh + radius).max(0.0);
                 let d = (qx.hypot(qy) + qx.max(qy).min(0.0)) - radius;
                 let coverage = (0.5 - d).clamp(0.0, 1.0);
-                let inner = (0.5 - d - 0.75 * scale_f).clamp(0.0, 1.0);
+                let inner = (0.5 - d - border_w).clamp(0.0, 1.0);
                 let rim = coverage - inner;
-                let shadow_d = d.max(0.0);
-                let shadow = strength * (-shadow_d * shadow_d / (2.0 * sigma * sigma)).exp();
+                let sqx = (px.abs() - card_hw + radius).max(0.0);
+                let sqy = ((py - shadow_dy).abs() - card_hh + radius).max(0.0);
+                let sd = ((sqx.hypot(sqy) + sqx.max(sqy).min(0.0)) - radius).max(0.0);
+                let shadow = strength * (-sd * sd / (2.0 * sigma * sigma)).exp();
                 let alpha = coverage + shadow * (1.0 - coverage);
                 let index = ((y * sw + x) * 4) as usize;
                 for (c, border_channel) in [(0usize, bb), (1, bg_), (2, br_)] {
@@ -1040,7 +1114,8 @@ fn entry_progress(elapsed_ms: u128) -> f64 {
 }
 
 fn opacity_at(elapsed_ms: u128, initial: u8, animated: bool) -> u8 {
-    if elapsed_ms >= HOLD_MS + EXIT_MS {
+    let hold_end = ENTER_MS + HOLD_MS;
+    if elapsed_ms >= hold_end + EXIT_MS {
         return 0;
     }
     if !animated {
@@ -1050,8 +1125,8 @@ fn opacity_at(elapsed_ms: u128, initial: u8, animated: bool) -> u8 {
         return initial
             + (HOLD_OPACITY.saturating_sub(initial) as f64 * entry_progress(elapsed_ms)) as u8;
     }
-    if elapsed_ms > HOLD_MS {
-        let t = (elapsed_ms - HOLD_MS) as f64 / EXIT_MS as f64;
+    if elapsed_ms > hold_end {
+        let t = (elapsed_ms - hold_end) as f64 / EXIT_MS as f64;
         return (HOLD_OPACITY as f64 * (1.0 - t * t)) as u8;
     }
     HOLD_OPACITY
@@ -1078,11 +1153,12 @@ fn hide_notice() {
 }
 
 fn next_notice_delay_ms(elapsed_ms: u128, animated: bool) -> u32 {
+    let hold_end = ENTER_MS + HOLD_MS;
     if !animated {
-        return (HOLD_MS + EXIT_MS).saturating_sub(elapsed_ms).max(1) as u32;
+        return (hold_end + EXIT_MS).saturating_sub(elapsed_ms).max(1) as u32;
     }
-    if (ENTER_MS..HOLD_MS).contains(&elapsed_ms) {
-        return (HOLD_MS - elapsed_ms).max(1) as u32;
+    if (ENTER_MS..hold_end).contains(&elapsed_ms) {
+        return (hold_end - elapsed_ms).max(1) as u32;
     }
     15
 }
@@ -1102,7 +1178,7 @@ fn animate_notice(hwnd: HWND) {
             state.rise,
         )
     };
-    if elapsed >= HOLD_MS + EXIT_MS {
+    if elapsed >= ENTER_MS + HOLD_MS + EXIT_MS {
         hide_notice();
         return;
     }
@@ -1203,7 +1279,8 @@ pub fn show(vk: i32, on: bool) {
             );
         }
         let dpi = GetDpiForWindow(hwnd).max(96);
-        let scale = |v: i32| ((v as i64 * dpi as i64 + 48) / 96) as i32;
+        let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
+        let scale = |v: i32| ((v as i64 * eff_dpi as i64 + 48) / 96) as i32;
         let Some(surface) = render_surface(dpi, crate::theme::is_dark(), on, symbol, &text) else {
             hide_notice();
             return;
@@ -1235,7 +1312,13 @@ pub fn show(vk: i32, on: bool) {
             });
             state.surface = Some(surface);
             state.initial_alpha = state.alpha;
-            state.rise = scale(4);
+            // Only float in when entering from hidden/fading; rapid toggles
+            // while already visible update in place without vertical jitter.
+            state.rise = if state.alpha >= HOLD_OPACITY {
+                0
+            } else {
+                scale(6)
+            };
             state.animated = animated;
             state.position = position;
             state.last_rendered = None;
@@ -1297,12 +1380,20 @@ unsafe extern "system" fn lock_wnd_proc(
 /// `GetKeyState`'s toggle bit only updates for a thread that reads keyboard
 /// messages from its own queue, so a worker thread would see a frozen
 /// snapshot. Go sampled from the notification window's own timer.
+static LOCK_BASELINE_SEEDED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Re-seeds the lock-key baseline on the next poll (e.g. after session unlock)
+/// so keys toggled on the lock screen do not fire a stale notice on return.
+pub fn reseed_lock_keys() {
+    LOCK_BASELINE_SEEDED.store(false, Ordering::SeqCst);
+}
+
 pub fn poll() {
     static LAST_STATES: std::sync::Mutex<[(i32, i16); 3]> =
         std::sync::Mutex::new([(VK_CAPITAL, 0), (VK_NUMLOCK, 0), (VK_SCROLL, 0)]);
-    static SEEDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let mut last_states = crate::runtime::lock(&LAST_STATES);
-    if !SEEDED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+    if !LOCK_BASELINE_SEEDED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         // Seed the history once so keys already toggled at startup do not
         // fire a notice (Go baseline=false).
         for (vk, last) in last_states.iter_mut() {

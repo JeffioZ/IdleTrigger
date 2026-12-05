@@ -206,6 +206,7 @@ pub unsafe fn edit(parent: HWND, id: i32, b: (i32, i32, i32, i32), numeric: bool
         );
         // Cap input length: 5 digits for numbers, 5 chars for HH:MM.
         let _ = SendMessageW(edit, EM_SETLIMITTEXT, Some(WPARAM(5)), Some(LPARAM(0)));
+        crate::dpi::set_edit_margins(edit, 6);
         edit
     }
 }

@@ -16,7 +16,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
 
-use windows::Win32::Graphics::Gdi::{HDC, UpdateWindow};
+use windows::Win32::Graphics::Gdi::HDC;
 
 use crate::automation_rules::*;
 use crate::choice::ChoiceItem;
@@ -1262,7 +1262,11 @@ fn draw_manager_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &
         // The buffered blit rewrites the whole row rect from an uninitialized
         // memory bitmap: seed the card face first or unpainted pixels leak as
         // black bands (same rule as the picker rows).
-        crate::paint::fill_rect(dc, bounds, p.surface);
+        crate::paint::fill_rect(
+            dc,
+            bounds,
+            if selected { p.hover_surface } else { p.surface },
+        );
         if selected {
             let bar_w = crate::scale_pub(3);
             let bar_h = crate::scale_pub(20);
@@ -1272,10 +1276,10 @@ fn draw_manager_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &
                 right: bounds.left + bar_w,
                 bottom: bounds.top + (bounds.bottom - bounds.top + bar_h) / 2,
             };
-            match crate::paint::fill_rounded_rect(dc, &marker, bar_w.max(1), p.accent, p.accent) {
+            match crate::paint::fill_rounded_rect(dc, &marker, bar_w.max(1), p.link, p.link) {
                 crate::paint::DrawResult::Completed | crate::paint::DrawResult::MayBeDirty => {}
                 crate::paint::DrawResult::NotStarted => {
-                    crate::paint::fill_rect(dc, &marker, p.accent);
+                    crate::paint::fill_rect(dc, &marker, p.link);
                 }
             }
         }
@@ -1296,7 +1300,7 @@ fn draw_manager_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &
             0,
             0,
         );
-        if focused {
+        if focused && crate::nativeform::focus_visible() {
             crate::paint::draw_focus_frame(dc, bounds, p.focus);
         }
     } else if id == MGR_MASTER {
@@ -1314,9 +1318,12 @@ fn draw_manager_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &
             crate::switch_animation_progress(item.control),
         );
     } else if crate::choice::is_choice(item.control) {
-        // The New button hosts the template flyout and renders its closed
-        // state like every other dropdown.
-        let state = crate::nativeform::control_state(item.control, item.state);
+        // The New button hosts the template flyout and takes primary accent
+        // emphasis like ctx_ui's "+ New" button.
+        let mut state = crate::nativeform::control_state(item.control, item.state);
+        if id == MGR_NEW {
+            state.active = true;
+        }
         crate::choice::draw_button(item.control, dc, bounds, state, p.window_bg);
     } else {
         let label = window_text(item.control);
@@ -1563,26 +1570,24 @@ fn show_new_menu(owner: HWND) {
 /// One window, two views: the rule list hides while a draft is open and the
 /// editor pane covers the client area (and vice versa).
 fn set_list_view_visible(visible: bool) {
-    unsafe {
-        let mgr = HWND(MGR_HWND.load(Ordering::SeqCst) as *mut _);
-        for id in [
-            MGR_TITLE,
-            MGR_MASTER,
-            MGR_LIST_SURFACE,
-            MGR_LIST,
-            MGR_EMPTY_TITLE,
-            MGR_EMPTY_BODY,
-            MGR_NEXT,
-            MGR_NEW,
-            MGR_EDIT,
-            MGR_DUPLICATE,
-            MGR_DELETE,
-            MGR_TOGGLE,
-        ] {
-            let control = get_dlg_item(mgr, id);
-            if !control.is_invalid() {
-                let _ = ShowWindow(control, if visible { SW_SHOW } else { SW_HIDE });
-            }
+    let mgr = HWND(MGR_HWND.load(Ordering::SeqCst) as *mut _);
+    for id in [
+        MGR_TITLE,
+        MGR_MASTER,
+        MGR_LIST_SURFACE,
+        MGR_LIST,
+        MGR_EMPTY_TITLE,
+        MGR_EMPTY_BODY,
+        MGR_NEXT,
+        MGR_NEW,
+        MGR_EDIT,
+        MGR_DUPLICATE,
+        MGR_DELETE,
+        MGR_TOGGLE,
+    ] {
+        let control = get_dlg_item(mgr, id);
+        if !control.is_invalid() {
+            crate::nativeform::set_visible_deferred(control, visible);
         }
     }
 }
@@ -1672,10 +1677,18 @@ fn show_editor() {
         populate_editor();
         theme::retheme_children(ed);
         set_list_view_visible(false);
-        // Swap views and size the window to the form in one pass.
-        let _ = ShowWindow(ed, SW_SHOW);
+        // Swap views and size the window to the form before a single atomic repaint.
+        crate::nativeform::set_visible_deferred(ed, true);
         sync_manager_height();
-        let _ = UpdateWindow(ed);
+        let mgr = HWND(MGR_HWND.load(Ordering::SeqCst) as *mut _);
+        let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+            Some(mgr),
+            None,
+            None,
+            windows::Win32::Graphics::Gdi::RDW_ERASE
+                | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+        );
         // No default focus into the name field: the empty-field hint only
         // shows while the edit is unfocused, and opening straight into it
         // hid the hint until the user clicked elsewhere. The pane itself
@@ -1688,12 +1701,20 @@ fn show_editor() {
 fn hide_editor() {
     unsafe {
         let ed = HWND(EDIT_HWND.load(Ordering::SeqCst) as *mut _);
-        let _ = ShowWindow(ed, SW_HIDE);
+        crate::nativeform::set_visible_deferred(ed, false);
         set_list_view_visible(true);
         refresh_list();
         // Back to the compact list view.
         resize_manager(MGR_H);
         let mgr = HWND(MGR_HWND.load(Ordering::SeqCst) as *mut _);
+        let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+            Some(mgr),
+            None,
+            None,
+            windows::Win32::Graphics::Gdi::RDW_ERASE
+                | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+        );
         // Go focuses the manager list after save/cancel (keyboard stays
         // live). An empty rule list hides the listbox; focus New instead of
         // silently dropping the focus onto a hidden window.
@@ -1783,8 +1804,12 @@ fn create_editor() {
             crate::kit::controls::hidden_button(ed, id, text, height)
         };
 
-        // Section titles + labels (Go editor.go build order).
-        mk_label(ED_MODE_TITLE, &t_pub("automation_new_title"), section_font);
+        // Page title + section titles (Go editor.go build order).
+        mk_label(
+            ED_MODE_TITLE,
+            &t_pub("automation_new_title"),
+            crate::kit::fonts::page_title(),
+        );
         mk_label(
             ED_BASIC_TITLE,
             &t_pub(caption_key(EDITOR_TEXTS, ED_BASIC_TITLE)),
@@ -2349,8 +2374,8 @@ pub fn layout_editor() {
         // rows the current trigger/action pair produced.
         let card_w = ED_W - 2 * ED_EDGE;
         let mut y = ED_EDGE;
-        place(ED_MODE_TITLE, ED_EDGE, y, card_w, ED_LABEL_H);
-        y += ED_LABEL_H + ED_SECTION_GAP;
+        place(ED_MODE_TITLE, ED_EDGE, y, card_w, MGR_TITLE_H);
+        y += MGR_TITLE_H + ED_SECTION_GAP;
 
         // 基本信息.
         place(ED_BASIC_TITLE, ED_EDGE, y, card_w, ED_LABEL_H);
@@ -2568,18 +2593,18 @@ pub fn layout_editor() {
             y - options_top,
         );
         y += ED_SECTION_GAP;
-        place(ED_VALIDATION, ED_PAD, y, content_w, ED_LABEL_H);
+        place(ED_VALIDATION, ED_EDGE, y, card_w, ED_LABEL_H);
         y += ED_LABEL_H + ED_SECTION_GAP;
         place(
             ED_SAVE,
-            ED_PAD + content_w - ED_DIALOG_W,
+            ED_EDGE + card_w - ED_DIALOG_W,
             y,
             ED_DIALOG_W,
             BUTTON_H,
         );
         place(
             ED_CANCEL,
-            ED_PAD + content_w - 2 * ED_DIALOG_W - ED_GAP,
+            ED_EDGE + card_w - 2 * ED_DIALOG_W - ED_GAP,
             y,
             ED_DIALOG_W,
             BUTTON_H,
@@ -2619,11 +2644,12 @@ fn layout_weekdays(
         ED_DAYS_SAT,
         ED_DAYS_SUN,
     ];
-    let button_w = (content_w - gap * (days.len() as i32 - 1)) / days.len() as i32;
+    let (sat_x, sat_w) = crate::kit::layout::row_slot(content_w, 7, 5);
+    let (sun_x, sun_w) = crate::kit::layout::row_slot(content_w, 7, 6);
     // The quick pair rides the SAT/SUN columns of the day row below: same
     // width, same x, so the two rows read as one grid.
-    let quick_sat_x = ED_PAD + 5 * (button_w + gap);
-    let quick_sun_x = ED_PAD + 6 * (button_w + gap);
+    let quick_sat_x = ED_PAD + sat_x;
+    let quick_sun_x = ED_PAD + sun_x;
     place(
         ED_DAYS_LBL,
         ED_PAD,
@@ -2631,17 +2657,12 @@ fn layout_weekdays(
         quick_sat_x - gap - ED_PAD,
         ED_LABEL_H,
     );
-    place(ED_DAYS_WORKDAYS, quick_sat_x, y, button_w, QUICK_H);
-    place(ED_DAYS_EVERYDAY, quick_sun_x, y, button_w, QUICK_H);
+    place(ED_DAYS_WORKDAYS, quick_sat_x, y, sat_w, QUICK_H);
+    place(ED_DAYS_EVERYDAY, quick_sun_x, y, sun_w, QUICK_H);
     y += QUICK_H + ED_RELATED_GAP;
     for (index, id) in days.iter().enumerate() {
-        place(
-            *id,
-            ED_PAD + index as i32 * (button_w + gap),
-            y,
-            button_w,
-            ED_FIELD_H,
-        );
+        let (dx, dw) = crate::kit::layout::row_slot(content_w, 7, index as i32);
+        place(*id, ED_PAD + dx, y, dw, ED_FIELD_H);
     }
     y + ED_FIELD_H + ED_RELATED_GAP
 }
@@ -3196,7 +3217,11 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
             // Seed the row with the card face: draw_buffered blits an
             // uninitialized memory bitmap over the whole row, so any pixel
             // not painted here would come back black.
-            crate::paint::fill_rect(dc, bounds, p.surface);
+            crate::paint::fill_rect(
+                dc,
+                bounds,
+                if selected { p.hover_surface } else { p.surface },
+            );
             // Quiet column rules at the column gaps: without them the three
             // text columns read as one run-on line (the old listview header
             // drew dividers; rows need the same hint).
@@ -3250,13 +3275,12 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
                     right: bounds.left + bar_w,
                     bottom: bounds.top + (bounds.bottom - bounds.top + bar_h) / 2,
                 };
-                match crate::paint::fill_rounded_rect(dc, &marker, bar_w.max(1), p.accent, p.accent)
-                {
+                match crate::paint::fill_rounded_rect(dc, &marker, bar_w.max(1), p.link, p.link) {
                     crate::paint::DrawResult::Completed | crate::paint::DrawResult::MayBeDirty => {}
                     // Plain-GDI fallback, manager-row parity: without it the
                     // cursor row loses its bar entirely when GDI+ is down.
                     crate::paint::DrawResult::NotStarted => {
-                        crate::paint::fill_rect(dc, &marker, p.accent)
+                        crate::paint::fill_rect(dc, &marker, p.link)
                     }
                 }
             }
@@ -3266,21 +3290,24 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
                     crate::scale_pub(212),
                     name.as_str(),
                     true,
+                    true,
                 ),
                 (
                     crate::scale_pub(260),
                     crate::scale_pub(300),
                     description.as_str(),
                     false,
+                    true,
                 ),
                 (
                     crate::scale_pub(568),
                     crate::scale_pub(72),
                     count.as_str(),
                     false,
+                    false,
                 ),
             ];
-            for (x, width, text, primary) in columns {
+            for (x, width, text, primary, left_align) in columns {
                 let cell = RECT {
                     left: bounds.left + x,
                     top: bounds.top,
@@ -3296,10 +3323,16 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
                         crate::kit::fonts::body()
                     },
                     text,
-                    if primary { p.text } else { p.muted },
-                    true,
+                    if primary {
+                        p.text
+                    } else if selected {
+                        p.text2
+                    } else {
+                        p.muted
+                    },
+                    left_align,
                     0,
-                    0,
+                    if left_align { 0 } else { crate::scale_pub(4) },
                 );
             }
             // No row-wide focus frame here: it crossed the accent bar at the
@@ -3420,6 +3453,9 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
                 0,
                 0,
             );
+            if state.focused && !state.disabled {
+                crate::paint::draw_focus_frame(dc, bounds, p.focus);
+            }
         } else {
             let mut state = crate::nativeform::control_state(item.control, item.state);
             // Footer parity with the settings form: Save (and the picker's

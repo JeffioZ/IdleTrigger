@@ -10,6 +10,11 @@ static CACHE: LazyLock<Mutex<std::collections::HashMap<[u32; 9], &'static Palett
 pub fn palette() -> Option<&'static Palette> {
     unsafe { ACTIVE.load(Ordering::SeqCst).as_ref() }
 }
+/// Returns true when Windows High Contrast mode is active.
+pub fn active() -> bool {
+    !ACTIVE.load(Ordering::SeqCst).is_null()
+}
+
 pub fn refresh() -> bool {
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
@@ -100,6 +105,7 @@ fn from_colors(
         switch_track: frame,
         switch_track_hover: selected,
         switch_track_on_hover: selected,
+        warning: text,
     }
 }
 

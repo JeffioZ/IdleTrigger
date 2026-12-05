@@ -234,7 +234,7 @@ fn create_picker(owner: HWND) {
         mk_static(
             PK_HEADING,
             &t_pub(caption_key(PICKER_TEXTS, PK_HEADING)),
-            font,
+            crate::kit::fonts::section(),
             PK_HEADING_Y,
         );
         mk_static(
@@ -320,20 +320,17 @@ fn create_picker(owner: HWND) {
             (PK_PAD, PK_LIST_Y, content_w, PK_LIST_H),
         );
 
-        // Column sort strip (the old listview header's job), quiet text
-        // buttons in the family grammar riding the list card face.
-        let col_widths = [250, 310, 82];
-        let mut col_x = PK_PAD + 2;
-        for (index, width) in col_widths.iter().enumerate() {
+        // Column sort strip aligned to the row vertical dividers [256, 564]
+        // inside PK_LIST (which starts at PK_PAD + 2).
+        for (index, (offset, width)) in [(0, 252), (258, 302), (566, 92)].iter().enumerate() {
             // Empty captions: the owner-draw arm paints the localized
             // column titles itself.
             crate::kit::controls::push_button(
                 pk,
                 (PK_COL_BASE + index) as i32,
                 "",
-                (col_x, PK_LIST_Y + 2, *width, 24),
+                (PK_PAD + 2 + offset, PK_LIST_Y + 2, *width, 24),
             );
-            col_x += width + 8;
         }
 
         // The process list itself: the manager's owner-draw LISTBOX
@@ -386,15 +383,22 @@ fn create_picker(owner: HWND) {
         // The list's scrollbar is painted into its card face.
         crate::list_style::set_lane_card(list, get_dlg_item(pk, PK_LIST_SURFACE));
 
-        // Loading overlay inside the list card (Go idEmpty, hidden until the
-        // list turns empty).
-        mk_static(
-            PK_EMPTY,
+        // Loading overlay inset +2/-4 inside the list card so it never
+        // paints over PK_LIST_SURFACE's left/right borders, and centered.
+        crate::kit::controls::raw(
+            pk,
+            windows::core::w!("STATIC"),
             &t_pub("process_picker_loading"),
+            WINDOW_STYLE(WS_CHILD.0 | 0x0080 | 0x0001), // SS_NOPREFIX | SS_CENTER
+            PK_EMPTY,
             font,
-            PK_LIST_Y + (PK_LIST_H - PK_TEXT_H) / 2,
+            (
+                PK_PAD + 2,
+                PK_LIST_Y + (PK_LIST_H - PK_TEXT_H) / 2,
+                content_w - 4,
+                PK_TEXT_H,
+            ),
         );
-        let _ = ShowWindow(get_dlg_item(pk, PK_EMPTY), SW_HIDE);
 
         mk_static(
             PK_STATUS,
@@ -405,7 +409,7 @@ fn create_picker(owner: HWND) {
         mk_static(
             PK_PREVIEW_TITLE,
             &fill_template(&t_pub("process_picker_selection_title"), &["0"]),
-            font,
+            crate::kit::fonts::section(),
             PK_PREVIEW_TITLE_Y,
         );
 

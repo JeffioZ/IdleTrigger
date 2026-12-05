@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, InvalidateRect, PAINTSTRUCT};
+use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{SetCapture, SetFocus, VK_DOWN};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
@@ -619,14 +619,8 @@ fn open(button: HWND, owner: HWND, id: i32) {
         // (Windows 11) — the same treatment native menus get. The window
         // region only masks in 1-bit and leaves hard stair steps, so it is
         // strictly the pre-Win11 fallback.
-        let corner = windows::Win32::Graphics::Dwm::DWMWCP_ROUND.0 as u32;
-        let dwm_rounded = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-            popup,
-            windows::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE,
-            &corner as *const u32 as *const core::ffi::c_void,
-            std::mem::size_of::<u32>() as u32,
-        )
-        .is_ok();
+        let dwm_rounded = theme::apply_popup_chrome(popup);
+        POPUP_DWM_ROUNDED.store(dwm_rounded, Ordering::SeqCst);
         if !dwm_rounded {
             let radius = paint::control_radius();
             let region = windows::Win32::Graphics::Gdi::CreateRoundRectRgn(
@@ -648,6 +642,9 @@ fn open(button: HWND, owner: HWND, id: i32) {
             height,
             SWP_SHOWWINDOW,
         );
+        // Push the buffered first frame synchronously before focus/capture so
+        // the popup never flashes an unpainted or dark background frame.
+        let _ = windows::Win32::Graphics::Gdi::UpdateWindow(popup);
         // Own all mouse input while open so a click ANYWHERE outside commits
         // the dismissal (Go popup message filter behavior). Reset the cursor
         // immediately: while captured Windows stops sending WM_SETCURSOR, so
@@ -699,6 +696,23 @@ pub fn close(notify: bool) {
             let _ = DestroyWindow(HWND(popup as *mut _));
             if restore_focus && IsWindow(Some(HWND(button as *mut _))).as_bool() {
                 let _ = SetFocus(Some(HWND(button as *mut _)));
+            } else if !restore_focus && owner != 0 {
+                let owner_hwnd = HWND(owner as *mut _);
+                let root = windows::Win32::UI::WindowsAndMessaging::GetAncestor(
+                    owner_hwnd,
+                    windows::Win32::UI::WindowsAndMessaging::GA_ROOT,
+                );
+                let target = if root.is_invalid() { owner_hwnd } else { root };
+                if IsWindow(Some(target)).as_bool()
+                    && windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() != target
+                {
+                    let _ = SendMessageW(
+                        target,
+                        windows::Win32::UI::WindowsAndMessaging::WM_NCACTIVATE,
+                        Some(WPARAM(0)),
+                        Some(LPARAM(0)),
+                    );
+                }
             }
         }
         let _ = InvalidateRect(Some(HWND(button as *mut _)), None, false);
@@ -746,6 +760,37 @@ pub fn open_popup() -> HWND {
     )
 }
 
+/// Keeps the owner window's titlebar and Win11 DWM frame painted as active
+/// while its own choice/menu popup holds focus (native COMBOBOX pattern).
+pub fn handle_owner_ncactivate(window: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+    if wparam.0 != 0 {
+        return None;
+    }
+    let open_owner = OPEN_OWNER.load(Ordering::SeqCst);
+    if open_owner == 0 || open_popup().is_invalid() {
+        return None;
+    }
+    let matches = open_owner == window.0 as isize
+        || unsafe {
+            windows::Win32::UI::WindowsAndMessaging::GetAncestor(
+                HWND(open_owner as *mut _),
+                windows::Win32::UI::WindowsAndMessaging::GA_ROOT,
+            ) == window
+        };
+    if matches {
+        Some(unsafe {
+            DefWindowProcW(
+                window,
+                windows::Win32::UI::WindowsAndMessaging::WM_NCACTIVATE,
+                WPARAM(1),
+                lparam,
+            )
+        })
+    } else {
+        None
+    }
+}
+
 fn register_class() {
     static ONCE: OnceLock<()> = OnceLock::new();
     ONCE.get_or_init(|| unsafe {
@@ -760,7 +805,7 @@ fn register_class() {
             hInstance: instance.into(),
             lpszClassName: windows::core::w!("IdleTriggerChoicePopup"),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hbrBackground: theme::bg_brush(),
+            hbrBackground: theme::elevated_brush(),
             ..Default::default()
         };
         let _ = RegisterClassW(&wc);
@@ -792,19 +837,26 @@ unsafe fn paint_popup_buffered(hwnd: HWND, hdc: windows::Win32::Graphics::Gdi::H
 }
 
 /// Direct popup row painting (shared by the buffered path).
+static POPUP_DWM_ROUNDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 unsafe fn paint_popup(hdc: windows::Win32::Graphics::Gdi::HDC, client: &RECT) {
     let p = theme::palette();
-    // Elevated surface with the family hairline border: the flyout must
-    // read as floating ON the panel — the previous flat fill matched the
-    // panel background almost 1:1 in light mode, so the boundary vanished.
-    paint::draw_surface(
-        hdc,
-        client,
-        p.elevated,
-        p.elevated,
-        p.border,
-        paint::control_radius(),
-    );
+    // On Win11+, DWM applies DWMWCP_ROUND and paints the native rounded
+    // border via DWMWA_BORDER_COLOR, so painting a 6px client border would
+    // get clipped at all four corners. On Win10, paint the rounded border in
+    // the client area.
+    if POPUP_DWM_ROUNDED.load(Ordering::SeqCst) {
+        paint::fill_rect(hdc, client, p.elevated);
+    } else {
+        paint::draw_surface(
+            hdc,
+            client,
+            p.elevated,
+            p.elevated,
+            p.border,
+            paint::control_radius(),
+        );
+    }
     let button = OPEN_BUTTON.load(Ordering::SeqCst);
     let (items, selected, hover, first, pressed, menu) =
         match choices().as_ref().and_then(|m| m.get(&button)) {
@@ -853,13 +905,14 @@ unsafe fn paint_popup(hdc: windows::Win32::Graphics::Gdi::HDC, client: &RECT) {
         );
     }
     if let Some((track, thumb, _, _)) = scroll_geometry(client) {
-        crate::list_style::draw_scrollbar(
+        crate::list_style::draw_scrollbar_on(
             hdc,
             &track,
             &thumb,
             crate::scale_pub(4),
             BAR_HOVER.load(Ordering::SeqCst),
             BAR_DRAG.load(Ordering::SeqCst) >= 0,
+            p.elevated,
         );
     }
 }
@@ -1437,10 +1490,8 @@ unsafe extern "system" fn popup_proc(
                 LRESULT(0)
             }
             WM_ERASEBKGND => {
-                let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
-                let mut client = RECT::default();
-                let _ = GetClientRect(hwnd, &mut client);
-                FillRect(hdc, &client, theme::bg_brush());
+                // WM_PAINT fills 100% of the client via double-buffered BitBlt;
+                // erasing to window_bg first caused a visible dark flash.
                 LRESULT(1)
             }
             WM_DESTROY => {

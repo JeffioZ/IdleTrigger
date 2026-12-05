@@ -124,6 +124,11 @@ impl FormWindow {
         unsafe {
             let instance = GetModuleHandleW(None).expect("module handle");
             register_class(instance, spec.class, spec.proc, spec.bg_brush);
+            let _dpi = if !spec.anchor.is_invalid() {
+                Some(crate::dpi::Scope::window(spec.anchor))
+            } else {
+                None
+            };
             let mut frame = RECT {
                 left: 0,
                 top: 0,

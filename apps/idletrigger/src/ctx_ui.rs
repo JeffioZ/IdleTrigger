@@ -153,16 +153,16 @@ const HEADER_H: i32 = 24;
 const LIST_Y: i32 = 132;
 const LIST_H: i32 = 412;
 const ACTIONS_Y: i32 = 136;
-const ACT_H: i32 = 32;
-const FORM_TITLE_Y: i32 = 142;
+const ACT_H: i32 = 36;
+const FORM_TITLE_Y: i32 = 144;
 const FORM_Y: i32 = 184;
 
-const LABEL_H: i32 = 20;
+const LABEL_H: i32 = 18;
 const LABEL_GAP: i32 = 4;
-const FIELD_H: i32 = 32; // field slot; the edit itself is inset inside
-const SLOT_GAP: i32 = 8;
+const FIELD_H: i32 = 34; // field slot; the edit itself is inset inside (20px)
+const SLOT_GAP: i32 = 6;
 const BROWSE_W: i32 = 80;
-const FOOTER_Y: i32 = 600;
+const FOOTER_Y: i32 = 598;
 
 static MGR_HWND: AtomicIsize = AtomicIsize::new(0);
 static LIST_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -170,6 +170,8 @@ static LIST_ROW_COUNT: AtomicUsize = AtomicUsize::new(0);
 /// The console switch is the form's one toggle; owner-draw buttons keep no
 /// check state of their own.
 static CONSOLE_HIDE: AtomicBool = AtomicBool::new(false);
+/// Suppresses re-entrant EN_CHANGE dirty checks while load_form populates edits.
+static LOADING_FORM: AtomicBool = AtomicBool::new(false);
 /// Snapshot the list was rendered from; the edit base for stale detection.
 static DISPLAYED: Mutex<Vec<core_ctx::CtxRule>> = Mutex::new(Vec::new());
 /// The form's working rule (None = no selection / new rule not started).
@@ -385,17 +387,7 @@ fn separator_pairs() -> Vec<(String, String)> {
 fn visible(id: usize, show: bool) {
     let control = get_dlg_item(mgr(), id);
     if !control.is_invalid() {
-        unsafe {
-            let currently_visible = (windows::Win32::UI::WindowsAndMessaging::GetWindowLongW(
-                control,
-                windows::Win32::UI::WindowsAndMessaging::GWL_STYLE,
-            ) as u32
-                & WS_VISIBLE.0)
-                != 0;
-            if currently_visible != show {
-                let _ = ShowWindow(control, if show { SW_SHOW } else { SW_HIDE });
-            }
-        }
+        crate::nativeform::set_visible_deferred(control, show);
     }
 }
 
@@ -465,7 +457,10 @@ fn refresh_editor_visibility() {
                 0,
                 bounds.right - bounds.left,
                 height,
-                SWP_NOMOVE | SWP_NOACTIVATE | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER,
+                SWP_NOMOVE
+                    | SWP_NOACTIVATE
+                    | windows::Win32::UI::WindowsAndMessaging::SWP_NOZORDER
+                    | windows::Win32::UI::WindowsAndMessaging::SWP_NOREDRAW,
             );
         }
     }
@@ -546,13 +541,6 @@ fn apply_view() {
     }
     unsafe {
         lower_cards(mgr());
-        let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
-            Some(mgr()),
-            None,
-            None,
-            windows::Win32::Graphics::Gdi::RDW_INVALIDATE
-                | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
-        );
     }
 }
 
@@ -563,49 +551,21 @@ fn select_view(view: usize) {
     crate::choice::close(false);
     crate::tooltips::dismiss_focus_tip(unsafe { GetFocus() });
     let window = mgr();
-    // Freeze redraws only while the window is actually visible: sending
-    // WM_SETREDRAW(TRUE) to a hidden window can make DefWindowProc set
-    // WS_VISIBLE prematurely.
-    struct RedrawFreeze(HWND);
-    impl Drop for RedrawFreeze {
-        fn drop(&mut self) {
-            if !self.0.is_invalid() {
-                unsafe {
-                    let _ = SendMessageW(
-                        self.0,
-                        windows::Win32::UI::WindowsAndMessaging::WM_SETREDRAW,
-                        Some(WPARAM(1)),
-                        Some(LPARAM(0)),
-                    );
-                    let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
-                        Some(self.0),
-                        None,
-                        None,
-                        windows::Win32::Graphics::Gdi::RDW_ERASE
-                            | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
-                            | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN
-                            | windows::Win32::Graphics::Gdi::RDW_UPDATENOW,
-                    );
-                }
-            }
-        }
-    }
-    let _freeze = if !window.is_invalid() && unsafe { IsWindowVisible(window).as_bool() } {
-        unsafe {
-            let _ = SendMessageW(
-                window,
-                windows::Win32::UI::WindowsAndMessaging::WM_SETREDRAW,
-                Some(WPARAM(0)),
-                Some(LPARAM(0)),
-            );
-        }
-        Some(RedrawFreeze(window))
-    } else {
-        None
-    };
     VIEW.store(view, Ordering::SeqCst);
     refresh_options();
     apply_view();
+    if !window.is_invalid() && unsafe { IsWindowVisible(window).as_bool() } {
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+                Some(window),
+                None,
+                None,
+                windows::Win32::Graphics::Gdi::RDW_ERASE
+                    | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                    | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+            );
+        }
+    }
     let target = match view {
         VIEW_OPTIONS => ID_GROUPED,
         VIEW_EDIT => ID_PROG_E,
@@ -938,6 +898,18 @@ pub fn refresh_language() {
     refresh_options();
     sync_add_menu(window);
     apply_view();
+    if unsafe { IsWindowVisible(window).as_bool() } {
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+                Some(window),
+                None,
+                None,
+                windows::Win32::Graphics::Gdi::RDW_ERASE
+                    | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                    | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+            );
+        }
+    }
 }
 
 fn refresh_manager_status() {
@@ -961,6 +933,19 @@ fn refresh_manager_status() {
     };
     set_text(ID_STATUS, &crate::t_pub(key));
     visible(ID_REPAIR, key == "ctx_manager_drift");
+    let window = mgr();
+    if !window.is_invalid() && unsafe { IsWindowVisible(window).as_bool() } {
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+                Some(window),
+                None,
+                None,
+                windows::Win32::Graphics::Gdi::RDW_ERASE
+                    | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                    | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+            );
+        }
+    }
 }
 
 /// Refresh live state without replacing the user's draft or conflict baseline.
@@ -1085,12 +1070,12 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             HEADER_Y,
             280,
             HEADER_H,
-            crate::make_font_pub(18, 600),
+            crate::kit::fonts::page_title(),
         );
         let master = owner_button(window, ID_MASTER, "ctx_master_live", 360, 16, 304, ACT_H);
         crate::nativeform::set_hover_column(master, crate::kit::layout::SWITCH_HIT_W);
         form_label(window, ID_STATUS, "ctx_manager_disabled", EDGE, 56, 516);
-        owner_button(window, ID_REPAIR, "ctx_repair_action", 552, 48, 112, ACT_H);
+        owner_button(window, ID_REPAIR, "ctx_repair_action", 552, 54, 112, 22);
         owner_button(window, ID_TAB_RULES, "ctx_tab_rules", EDGE, 88, 144, ACT_H);
         owner_button(window, ID_MORE, "ctx_tab_options", 168, 88, 144, ACT_H);
         owner_button(window, ID_ADD, "ctx_add", 552, 88, 112, ACT_H);
@@ -1154,7 +1139,7 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             560,
             CLIENT_W - 2 * EDGE,
         );
-        owner_button(window, ID_EDIT, "ctx_edit", EDGE, FOOTER_Y, 88, 32);
+        owner_button(window, ID_EDIT, "ctx_edit", EDGE, FOOTER_Y, 88, ACT_H);
         owner_button(
             window,
             ID_TOGGLE,
@@ -1162,26 +1147,34 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             EDGE + 96,
             FOOTER_Y,
             88,
-            32,
+            ACT_H,
         );
-        owner_button(window, ID_UP, "ctx_up_short", EDGE + 192, FOOTER_Y, 44, 32);
+        owner_button(
+            window,
+            ID_UP,
+            "ctx_up_short",
+            EDGE + 192,
+            FOOTER_Y,
+            44,
+            ACT_H,
+        );
         owner_button(
             window,
             ID_DOWN,
             "ctx_down_short",
-            EDGE + 242,
+            EDGE + 244,
             FOOTER_Y,
             44,
-            32,
+            ACT_H,
         );
         owner_button(
             window,
             ID_DELETE,
             "ctx_delete",
-            EDGE + 294,
+            EDGE + 296,
             FOOTER_Y,
             88,
-            32,
+            ACT_H,
         );
 
         owner_button(window, ID_BACK, "ctx_back", EDGE, ACTIONS_Y, 104, ACT_H);
@@ -1209,7 +1202,7 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
         crate::nativeform::set_hover_column(enabled, crate::kit::layout::SWITCH_HIT_W);
         surface_card(window, ID_FORM, EDGE, FORM_Y, CLIENT_W - 2 * EDGE, 368);
 
-        let field1 = FORM_Y + 12 + LABEL_H + LABEL_GAP;
+        let field1 = FORM_Y + 8 + LABEL_H + LABEL_GAP;
         form_label(
             window,
             ID_TITLE_L,
@@ -1297,20 +1290,20 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             ID_ADVANCED,
             "ctx_advanced_show",
             COL_A,
-            396,
+            382,
             176,
-            32,
+            FIELD_H,
         );
-        form_label(window, ID_WORK_L, "ctx_working_dir", COL_A, 440, COL_W);
-        form_label(window, ID_ICON_L, "ctx_field_icon", COL_B, 440, COL_W);
-        form_edit(window, FIELD_WORK, COL_A, 464, COL_W - BROWSE_W - 8);
-        form_edit(window, ID_ICON_E, COL_B, 464, COL_W - BROWSE_W - 8);
+        form_label(window, ID_WORK_L, "ctx_working_dir", COL_A, 426, COL_W);
+        form_label(window, ID_ICON_L, "ctx_field_icon", COL_B, 426, COL_W);
+        form_edit(window, FIELD_WORK, COL_A, 448, COL_W - BROWSE_W - 8);
+        form_edit(window, ID_ICON_E, COL_B, 448, COL_W - BROWSE_W - 8);
         owner_button(
             window,
             ID_WORK_B,
             "ctx_field_browse",
             COL_A + COL_W - BROWSE_W,
-            464,
+            448,
             BROWSE_W,
             FIELD_H,
         );
@@ -1319,7 +1312,7 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             ID_ICON_B,
             "ctx_field_browse",
             COL_B + COL_W - BROWSE_W,
-            464,
+            448,
             BROWSE_W,
             FIELD_H,
         );
@@ -1328,7 +1321,7 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             ID_CONSOLE,
             "ctx_console_label",
             COL_A,
-            508,
+            492,
             COL_W,
             ACT_H,
         );
@@ -1346,9 +1339,25 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             32,
             label_font(),
         );
-        owner_button(window, ID_PREVIEW, "ctx_preview", EDGE, FOOTER_Y, 112, 32);
-        owner_button(window, ID_DISCARD, "common_cancel", 432, FOOTER_Y, 112, 32);
-        owner_button(window, ID_SAVE, "ctx_save_rule", 552, FOOTER_Y, 112, 32);
+        owner_button(
+            window,
+            ID_PREVIEW,
+            "ctx_preview",
+            EDGE,
+            FOOTER_Y,
+            104,
+            ACT_H,
+        );
+        owner_button(
+            window,
+            ID_DISCARD,
+            "common_cancel",
+            448,
+            FOOTER_Y,
+            104,
+            ACT_H,
+        );
+        owner_button(window, ID_SAVE, "ctx_save_rule", 560, FOOTER_Y, 104, ACT_H);
 
         surface_card(window, ID_PREVIEW_CARD, EDGE, 452, CLIENT_W - 2 * EDGE, 92);
         mk_control(
@@ -1372,45 +1381,67 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             ACTIONS_Y,
             648,
         );
-        form_label(window, ID_LAYOUT_TITLE, "ctx_layout_title", EDGE, 176, 648);
+        mk_control(
+            window,
+            windows::core::w!("STATIC"),
+            &crate::t_pub("ctx_layout_title"),
+            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | 0x0080),
+            ID_LAYOUT_TITLE,
+            EDGE,
+            176,
+            648,
+            20,
+            section_font(),
+        );
         let layout_h = if crate::system::is_windows_11() {
-            128
+            132
         } else {
-            84
+            88
         };
-        surface_card(window, ID_LAYOUT_CARD, EDGE, 208, 648, layout_h);
+        surface_card(window, ID_LAYOUT_CARD, EDGE, 200, 648, layout_h);
         let grouped = owner_button(
             window,
             ID_GROUPED,
             "ctx_submenu_label",
             IN_X,
-            220,
+            208,
             624,
             ACT_H,
         );
         crate::nativeform::set_hover_column(grouped, crate::kit::layout::SWITCH_HIT_W);
-        form_label(window, ID_LAYOUT_HINT, "ctx_layout_hint", IN_X, 260, 624);
+        form_label(window, ID_LAYOUT_HINT, "ctx_layout_hint", IN_X, 250, 624);
         let classic = owner_button(
             window,
             ID_CLASSIC,
             "ctx_win11_switch",
             IN_X,
-            292,
+            284,
             624,
             ACT_H,
         );
         crate::nativeform::set_hover_column(classic, crate::kit::layout::SWITCH_HIT_W);
-        let copy_y = 208 + layout_h + 16;
-        form_label(window, ID_COPY_TITLE, "ctx_copy_section", EDGE, copy_y, 648);
-        surface_card(window, ID_COPY_CARD, EDGE, copy_y + 28, 648, 148);
+        let copy_y = 200 + layout_h + 12;
+        mk_control(
+            window,
+            windows::core::w!("STATIC"),
+            &crate::t_pub("ctx_copy_section"),
+            WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | 0x0080),
+            ID_COPY_TITLE,
+            EDGE,
+            copy_y,
+            648,
+            20,
+            section_font(),
+        );
+        surface_card(window, ID_COPY_CARD, EDGE, copy_y + 24, 648, 152);
         let copy = owner_button(
             window,
             ID_COPY,
             "settings_ctx_copy",
             IN_X,
-            copy_y + 40,
+            copy_y + 32,
             624,
-            32,
+            ACT_H,
         );
         crate::nativeform::set_hover_column(copy, crate::kit::layout::SWITCH_HIT_W);
         form_label(
@@ -1418,20 +1449,20 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             ID_QUOTE_L,
             "ctx_quote_label",
             IN_X,
-            copy_y + 94,
-            224,
+            copy_y + 84,
+            308,
         );
         form_label(
             window,
             ID_SEPARATOR_L,
             "ctx_sep_label",
             IN_X,
-            copy_y + 138,
-            224,
+            copy_y + 126,
+            308,
         );
         for (id, y, choices) in [
-            (ID_QUOTE, copy_y + 88, quote_pairs()),
-            (ID_SEPARATOR, copy_y + 132, separator_pairs()),
+            (ID_QUOTE, copy_y + 76, quote_pairs()),
+            (ID_SEPARATOR, copy_y + 118, separator_pairs()),
         ] {
             crate::choice::create(
                 window,
@@ -1442,7 +1473,7 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             );
         }
         form_label(window, ID_OPTIONS_STATUS, "", EDGE, 560, 648);
-        owner_button(window, ID_CLOSE, "ctx_close", 552, FOOTER_Y, 112, 32);
+        owner_button(window, ID_CLOSE, "ctx_close", 560, FOOTER_Y, 104, ACT_H);
         sync_add_menu(window);
         apply_view();
     }
@@ -1539,8 +1570,10 @@ unsafe extern "system" fn mgr_proc(
                                 Some(hwnd),
                                 None,
                                 None,
-                                windows::Win32::Graphics::Gdi::RDW_INVALIDATE
-                                    | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+                                windows::Win32::Graphics::Gdi::RDW_ERASE
+                                    | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                                    | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN
+                                    | windows::Win32::Graphics::Gdi::RDW_UPDATENOW,
                             );
                             LRESULT(0)
                         }
@@ -1700,6 +1733,16 @@ unsafe extern "system" fn mgr_proc(
                             browse_for_folder();
                             refresh_form_buttons();
                             refresh_live_preview();
+                            if id == ID_SCOPE_C && IsWindowVisible(hwnd).as_bool() {
+                                let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+                                    Some(hwnd),
+                                    None,
+                                    None,
+                                    windows::Win32::Graphics::Gdi::RDW_ERASE
+                                        | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                                        | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+                                );
+                            }
                             LRESULT(0)
                         }
                         ID_ENABLED if code == BN_CLICKED as usize => {
@@ -1715,6 +1758,16 @@ unsafe extern "system" fn mgr_proc(
                             );
                             refresh_form_buttons();
                             refresh_live_preview();
+                            if id == ID_SCOPE_C && IsWindowVisible(hwnd).as_bool() {
+                                let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+                                    Some(hwnd),
+                                    None,
+                                    None,
+                                    windows::Win32::Graphics::Gdi::RDW_ERASE
+                                        | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                                        | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+                                );
+                            }
                             LRESULT(0)
                         }
                         ID_CONSOLE if code == BN_CLICKED as usize => {
@@ -1732,6 +1785,16 @@ unsafe extern "system" fn mgr_proc(
                             );
                             refresh_form_buttons();
                             refresh_live_preview();
+                            if id == ID_SCOPE_C && IsWindowVisible(hwnd).as_bool() {
+                                let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+                                    Some(hwnd),
+                                    None,
+                                    None,
+                                    windows::Win32::Graphics::Gdi::RDW_ERASE
+                                        | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                                        | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+                                );
+                            }
                             LRESULT(0)
                         }
                         ID_PROG_B if code == BN_CLICKED as usize => {
@@ -1751,8 +1814,10 @@ unsafe extern "system" fn mgr_proc(
                             LRESULT(0)
                         }
                         _ if code == EN_CHANGE && FIELD_EDITS.contains(&id) => {
-                            refresh_form_buttons();
-                            refresh_live_preview();
+                            if !LOADING_FORM.load(Ordering::SeqCst) {
+                                refresh_form_buttons();
+                                refresh_live_preview();
+                            }
                             DefWindowProcW(hwnd, msg, wparam, lparam)
                         }
                         ID_SCOPE_C | FIELD_SELECTION
@@ -1771,6 +1836,16 @@ unsafe extern "system" fn mgr_proc(
                             }
                             refresh_form_buttons();
                             refresh_live_preview();
+                            if id == ID_SCOPE_C && IsWindowVisible(hwnd).as_bool() {
+                                let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+                                    Some(hwnd),
+                                    None,
+                                    None,
+                                    windows::Win32::Graphics::Gdi::RDW_ERASE
+                                        | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                                        | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
+                                );
+                            }
                             LRESULT(0)
                         }
                         ID_SCOPE_C | FIELD_SELECTION if code == BN_CLICKED as usize => {
@@ -1881,17 +1956,16 @@ unsafe extern "system" fn mgr_proc(
                         windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut core::ffi::c_void);
                     let _ = windows::Win32::Graphics::Gdi::SetTextColor(
                         hdc,
-                        COLORREF(
-                            if control == get_dlg_item(hwnd, ID_VALID)
-                                || control == get_dlg_item(hwnd, ID_STATUS)
-                                || control == get_dlg_item(hwnd, ID_EMPTY)
-                                || control == get_dlg_item(hwnd, ID_EDITOR_GUIDE)
-                            {
-                                palette.muted
-                            } else {
-                                palette.text
-                            },
-                        ),
+                        COLORREF(if control == get_dlg_item(hwnd, ID_VALID) {
+                            palette.danger_surface_text
+                        } else if control == get_dlg_item(hwnd, ID_STATUS)
+                            || control == get_dlg_item(hwnd, ID_EMPTY)
+                            || control == get_dlg_item(hwnd, ID_EDITOR_GUIDE)
+                        {
+                            palette.muted
+                        } else {
+                            palette.text
+                        }),
                     );
                     let _ = windows::Win32::Graphics::Gdi::SetBkColor(
                         hdc,
@@ -1995,7 +2069,7 @@ unsafe fn draw_item_impl(
                 bounds,
                 p.window_bg,
                 p.surface,
-                p.subtle_border,
+                p.border,
                 crate::paint::control_radius(),
             );
             if id == ID_SURF {
@@ -2012,13 +2086,17 @@ unsafe fn draw_item_impl(
             crate::paint::draw_chip(
                 dc,
                 bounds,
-                body_font(),
+                if state.active {
+                    section_font()
+                } else {
+                    body_font()
+                },
                 &text_of(mgr(), id),
                 p,
                 p.window_bg,
                 state,
                 crate::paint::control_radius(),
-                false,
+                state.active,
             );
         } else if id == ID_FORM {
             // Section card face + the settings field wells: every visible
@@ -2028,7 +2106,7 @@ unsafe fn draw_item_impl(
                 bounds,
                 p.window_bg,
                 p.surface,
-                p.subtle_border,
+                p.border,
                 crate::paint::control_radius(),
             );
             let mut card_rect = RECT::default();
@@ -2113,7 +2191,11 @@ unsafe fn draw_item_impl(
                 .max(0) as usize;
                 text = String::from_utf16_lossy(&buffer[..copied.min(len)]);
             }
-            crate::paint::fill_rect(dc, bounds, p.surface);
+            crate::paint::fill_rect(
+                dc,
+                bounds,
+                if selected { p.hover_surface } else { p.surface },
+            );
             if selected {
                 let bar_w = crate::scale_pub(3);
                 let bar_h = crate::scale_pub(20);
@@ -2123,11 +2205,10 @@ unsafe fn draw_item_impl(
                     right: bounds.left + bar_w,
                     bottom: bounds.top + (bounds.bottom - bounds.top + bar_h) / 2,
                 };
-                match crate::paint::fill_rounded_rect(dc, &marker, bar_w.max(1), p.accent, p.accent)
-                {
+                match crate::paint::fill_rounded_rect(dc, &marker, bar_w.max(1), p.link, p.link) {
                     crate::paint::DrawResult::Completed | crate::paint::DrawResult::MayBeDirty => {}
                     crate::paint::DrawResult::NotStarted => {
-                        crate::paint::fill_rect(dc, &marker, p.accent);
+                        crate::paint::fill_rect(dc, &marker, p.link);
                     }
                 }
             }
@@ -2146,7 +2227,20 @@ unsafe fn draw_item_impl(
                     bottom: row.bottom - s(3),
                     ..row
                 };
-                crate::paint::draw_label(dc, &title_box, body_font(), title, p.text, true, 0, 0);
+                crate::paint::draw_label(
+                    dc,
+                    &title_box,
+                    if selected {
+                        section_font()
+                    } else {
+                        body_font()
+                    },
+                    title,
+                    if selected { p.text } else { p.text2 },
+                    true,
+                    0,
+                    0,
+                );
                 crate::paint::draw_label(
                     dc,
                     &summary_box,
@@ -2160,7 +2254,7 @@ unsafe fn draw_item_impl(
             } else {
                 crate::paint::draw_label(dc, &row, body_font(), &text, p.text2, true, 0, 0);
             }
-            if focused {
+            if focused && crate::nativeform::focus_visible() {
                 crate::paint::draw_focus_frame(dc, bounds, p.focus);
             }
         } else if crate::choice::is_choice(item.control) {
@@ -2179,9 +2273,26 @@ unsafe fn draw_item_impl(
             } else {
                 p.window_bg
             };
+            let mut link_bounds = *bounds;
+            if id == ID_REPAIR && !label.is_empty() {
+                crate::paint::fill_rect(dc, bounds, background);
+                let wide: Vec<u16> = label.encode_utf16().collect();
+                let mut sz = windows::Win32::Foundation::SIZE::default();
+                let old = windows::Win32::Graphics::Gdi::SelectObject(
+                    dc,
+                    windows::Win32::Graphics::Gdi::HGDIOBJ(body_font().0 as *mut _),
+                );
+                let ok = windows::Win32::Graphics::Gdi::GetTextExtentPoint32W(dc, &wide, &mut sz)
+                    .as_bool();
+                windows::Win32::Graphics::Gdi::SelectObject(dc, old);
+                if ok {
+                    let w = (sz.cx + crate::scale_pub(2)).min(bounds.right - bounds.left);
+                    link_bounds.left = bounds.right - w;
+                }
+            }
             crate::paint::draw_text_link(
                 dc,
-                bounds,
+                &link_bounds,
                 body_font(),
                 &label,
                 p,
@@ -2490,6 +2601,14 @@ fn draft_from_form() -> core_ctx::CtxRule {
 }
 
 fn load_form() {
+    struct LoadingGuard;
+    impl Drop for LoadingGuard {
+        fn drop(&mut self) {
+            LOADING_FORM.store(false, Ordering::SeqCst);
+        }
+    }
+    LOADING_FORM.store(true, Ordering::SeqCst);
+    let _guard = LoadingGuard;
     let window = mgr();
     let draft = crate::runtime::lock(&DRAFT).clone();
     let editable = draft.as_ref().is_some_and(|rule| !rule.separator);

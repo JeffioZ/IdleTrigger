@@ -412,7 +412,7 @@ unsafe fn build_controls(hwnd: HWND, font: HFONT, title_font: HFONT) {
                 sub_id,
                 &t_pub(sub_key),
                 font,
-                (24, 42, 608, 20),
+                (24, 42, CONTENT_RIGHT - 24, 20),
                 false,
             );
         }
@@ -428,36 +428,37 @@ unsafe fn build_controls(hwnd: HWND, font: HFONT, title_font: HFONT) {
             true,
         );
 
-        // Left navigation tabs: ink-only column, 128×36 at x=20, 44px pitch.
+        // Left navigation tabs: ink-only column, 148×36 at x=20, 44px pitch
+        // (16px gutter to CONTENT_X=184 so "Notifications" never clips).
         tab_button(
             hwnd,
             ID_TAB_POWER,
             &t_pub("settings_tab_power"),
-            (20, 90, 128, BTN_H),
+            (20, 90, 148, BTN_H),
         );
         tab_button(
             hwnd,
             ID_TAB_THEME,
             &t_pub("settings_tab_theme"),
-            (20, 134, 128, BTN_H),
+            (20, 134, 148, BTN_H),
         );
         tab_button(
             hwnd,
             ID_TAB_APPEARANCE,
             &t_pub("settings_tab_appearance"),
-            (20, 178, 128, BTN_H),
+            (20, 178, 148, BTN_H),
         );
         tab_button(
             hwnd,
             ID_TAB_NOTIFICATIONS,
             &t_pub("settings_tab_notifications"),
-            (20, 222, 128, BTN_H),
+            (20, 222, 148, BTN_H),
         );
         tab_button(
             hwnd,
             ID_TAB_APP,
             &t_pub("settings_tab_app"),
-            (20, 266, 128, BTN_H),
+            (20, 266, 148, BTN_H),
         );
 
         // Pages ride the panel card grammar: the section title sits outside
@@ -481,7 +482,7 @@ unsafe fn build_controls(hwnd: HWND, font: HFONT, title_font: HFONT) {
 
         // Appearance page: the wallpaper library dropdowns refresh by
         // value in their own path; the spec owns creation and captions.
-        crate::kit::spec::apply(hwnd, &appearance_page_spec());
+        crate::kit::spec::apply_relayout(hwnd, &appearance_page_spec());
 
         // Application page: the project-home row is measured text, so the
         // page rides the relayout flavor; the update-check button's phase
@@ -2210,7 +2211,18 @@ fn handle_click(hwnd: HWND, idc: i32) {
                 }
                 crate::choice::toggle(get(hwnd, idc), hwnd, idc);
             }
-            ID_LOCK_PREVIEW => crate::popups::show(crate::popups::VK_CAPITAL, true),
+            ID_LOCK_PREVIEW => {
+                static PREVIEW_STEP: AtomicI32 = AtomicI32::new(0);
+                const SAMPLES: [(i32, bool); 4] = [
+                    (crate::popups::VK_CAPITAL, true),
+                    (crate::popups::VK_CAPITAL, false),
+                    (crate::popups::VK_NUMLOCK, true),
+                    (crate::popups::VK_SCROLL, true),
+                ];
+                let step = PREVIEW_STEP.fetch_add(1, Ordering::SeqCst).rem_euclid(4) as usize;
+                let (vk, on) = SAMPLES[step];
+                crate::popups::show(vk, on);
+            }
             ID_RESTORE_PREV => {
                 start_appearance_restore(hwnd, false);
             }
@@ -2365,7 +2377,7 @@ pub fn refresh_language() {
     // rebuild (index-preserving), and - for the language-geometry pages -
     // the reposition, all from the same specs creation uses.
     unsafe { crate::kit::spec::apply(hwnd, &power_page_spec()) };
-    unsafe { crate::kit::spec::apply(hwnd, &appearance_page_spec()) };
+    unsafe { crate::kit::spec::apply_relayout(hwnd, &appearance_page_spec()) };
     unsafe { crate::kit::spec::apply_relayout(hwnd, &theme_page_spec()) };
     unsafe { crate::kit::spec::apply_relayout(hwnd, &app_page_spec(hwnd)) };
     unsafe {

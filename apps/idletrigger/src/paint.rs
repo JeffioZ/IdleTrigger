@@ -606,7 +606,15 @@ pub fn draw_switch(
     if track_w <= 0 || track_h <= 0 || thumb_d <= 0 {
         return;
     }
-    let left = bounds.left + (bounds.right - bounds.left - track_w) / 2;
+    // Align the 40px pill to the right edge of the hit column (leaving a
+    // 2px inset for the keyboard focus frame) so switches align cleanly with
+    // buttons, combos, chips, and links stacked above/below in the same card.
+    let right_pad = sp(2, scale);
+    let left = if bounds.right - bounds.left >= track_w + right_pad * 2 {
+        bounds.right - track_w - right_pad
+    } else {
+        bounds.left + (bounds.right - bounds.left - track_w) / 2
+    };
     let top = bounds.top + (bounds.bottom - bounds.top - track_h) / 2;
     let track = RECT {
         left,
@@ -675,10 +683,10 @@ pub fn draw_switch(
     // with a circular thumb (a rounded rect at half-size renders as a
     // bezier circle). draw_surface carries the GDI+ path plus the plain-GDI
     // fallback.
-    let track_radius = (track_h / 2 - 1).max(1);
+    let track_radius = (track_h / 2).max(1);
     draw_surface(hdc, &track, background, fill, ring, track_radius);
     if ring_w > 1 {
-        // Second, inset fill draws the ring at 2 physical pixels.
+        // Second, inset stroke draws the ring at 2 physical pixels.
         let inner = RECT {
             left: track.left + 1,
             top: track.top + 1,
@@ -686,7 +694,7 @@ pub fn draw_switch(
             bottom: track.bottom - 1,
         };
         if inner.right > inner.left && inner.bottom > inner.top {
-            fill_rounded_rect(hdc, &inner, track_radius - 1, fill, fill);
+            fill_rounded_rect(hdc, &inner, (track_radius - 1).max(1), fill, ring);
         }
     }
     let ink = thumb_fill(p, state);
@@ -698,14 +706,7 @@ pub fn draw_switch(
     match fill_rounded_rect(hdc, &thumb, thumb_radius, ink, ink) {
         DrawResult::Completed => {}
         DrawResult::MayBeDirty => {
-            draw_surface(
-                hdc,
-                &track,
-                background,
-                fill,
-                ring,
-                (track_h / 2 - 1).max(1),
-            );
+            draw_surface(hdc, &track, background, fill, ring, track_radius);
             round_rect_gdi(hdc, &thumb, ink, ink, thumb_radius);
         }
         DrawResult::NotStarted => round_rect_gdi(hdc, &thumb, ink, ink, thumb_radius),
@@ -783,17 +784,15 @@ pub fn draw_nav_item(
             right: bounds.left + bar_w,
             bottom: bounds.top + (bounds.bottom - bounds.top + bar_h) / 2,
         };
-        match fill_rounded_rect(hdc, &bar, bar_w.max(1), p.accent, p.accent) {
+        match fill_rounded_rect(hdc, &bar, bar_w.max(1), p.link, p.link) {
             DrawResult::Completed | DrawResult::MayBeDirty => {}
-            DrawResult::NotStarted => fill_rect(hdc, &bar, p.accent),
+            DrawResult::NotStarted => fill_rect(hdc, &bar, p.link),
         }
     }
     let text_left = if let (Some(glyph), Some(icon_font)) = (icon, crate::dpi::icon_font(14)) {
         let icon_color = if state.disabled {
             p.disabled_text
-        } else if state.active {
-            p.accent
-        } else if state.hovered || state.pressed {
+        } else if state.active || state.hovered || state.pressed {
             p.link
         } else {
             p.muted
@@ -826,7 +825,7 @@ fn button_visual(p: &Palette, state: ControlState) -> (u32, u32, u32) {
     let (mut fill, mut border, mut text) = (p.surface, p.border, p.text);
     if state.hovered {
         fill = p.hover_surface;
-        border = p.accent;
+        border = p.link;
     }
     if state.active {
         fill = p.selected;
@@ -868,7 +867,8 @@ pub fn draw_button(
 ) {
     let (fill, border, text) = button_visual(p, state);
     draw_surface(hdc, bounds, background, fill, border, radius);
-    draw_button_label(hdc, bounds, font, label, text, false, 10, 10);
+    let pad = crate::dpi::scale(10).max(4);
+    draw_button_label(hdc, bounds, font, label, text, false, pad, pad);
 }
 
 /// Danger push button, sharing the quiet-danger grammar with menu rows:
@@ -913,7 +913,8 @@ pub fn draw_button_danger(
         };
     }
     draw_surface(hdc, bounds, background, fill, border, radius);
-    draw_button_label(hdc, bounds, font, label, text, false, 10, 10);
+    let pad = crate::dpi::scale(10).max(4);
+    draw_button_label(hdc, bounds, font, label, text, false, pad, pad);
 }
 
 /// Label-left row with a pill switch at the right edge — the panel's
@@ -1038,22 +1039,28 @@ pub fn draw_chip(
         text = p.link;
     }
     if state.active {
-        border = p.accent;
+        border = p.link;
     }
     // Hover swaps to the tinted fill and the normal ink: colored ink on the
     // hover tint does not separate well in dark mode. The fill and border
     // changes carry the hover state on their own.
     if state.hovered {
         fill = p.hover_surface;
-        border = if state.active { p.accent } else { p.border };
+        border = if state.active { p.link } else { p.border };
         text = p.text;
     }
     if state.pressed {
-        // Pressed steps one shade deeper than hover (the tint alone read as
-        // a stuck hover); the quiet gray keeps both themes' ink legible.
-        fill = p.subtle_border;
-        border = if emphasis { p.accent_pressed } else { p.accent };
-        text = p.text;
+        if crate::theme_contrast::active() {
+            fill = p.accent;
+            border = p.accent;
+            text = p.accent_text;
+        } else {
+            // Pressed steps one shade deeper than hover (the tint alone read as
+            // a stuck hover); the quiet gray keeps both themes' ink legible.
+            fill = p.subtle_border;
+            border = if emphasis { p.accent_pressed } else { p.link };
+            text = p.text;
+        }
     }
     if state.disabled {
         border = background;
@@ -1063,7 +1070,8 @@ pub fn draw_chip(
         border = p.focus;
     }
     draw_surface(hdc, bounds, background, fill, border, radius);
-    draw_button_label(hdc, bounds, font, label, text, false, 8, 8);
+    let pad = crate::dpi::scale(8).max(4);
+    draw_label(hdc, bounds, font, label, text, false, pad, pad);
 }
 
 /// Choice (combo) closed state with the drop arrow (Go DrawChoice).
@@ -1083,8 +1091,8 @@ pub fn draw_choice(
     let (mut text, mut arrow) = (p.text, p.text2);
     if state.hovered || state.open {
         fill = p.hover_surface;
-        border = p.accent;
-        arrow = p.accent;
+        border = p.link;
+        arrow = p.link;
     }
     if state.pressed {
         fill = p.accent_pressed;
@@ -1104,7 +1112,16 @@ pub fn draw_choice(
     draw_surface(hdc, bounds, background, fill, border, radius);
     let mut text_bounds = *bounds;
     text_bounds.right -= sp(30, scale);
-    draw_label(hdc, &text_bounds, font, label, text, true, 10, 4);
+    draw_label(
+        hdc,
+        &text_bounds,
+        font,
+        label,
+        text,
+        true,
+        sp(10, scale),
+        sp(4, scale),
+    );
     draw_arrow(
         hdc,
         bounds.right - sp(18, scale),
@@ -1154,9 +1171,13 @@ pub fn draw_menu_option(
             fill = p.danger_pressed;
             border = p.danger_pressed;
             text = p.danger_text;
+        } else if crate::theme_contrast::active() {
+            fill = p.accent;
+            border = p.accent;
+            text = p.accent_text;
         } else {
-            fill = p.hover_surface;
-            border = p.accent_pressed;
+            fill = p.subtle_border;
+            border = p.link;
         }
     }
     if state.disabled {
@@ -1195,9 +1216,9 @@ pub fn draw_menu_option(
             right: bar_x + bar_w,
             bottom: bounds.top + (bounds.bottom - bounds.top + bar_h) / 2,
         };
-        match fill_rounded_rect(hdc, &marker, bar_w.max(1), p.accent, p.accent) {
+        match fill_rounded_rect(hdc, &marker, bar_w.max(1), p.link, p.link) {
             DrawResult::Completed | DrawResult::MayBeDirty => {}
-            DrawResult::NotStarted => fill_rect(hdc, &marker, p.accent),
+            DrawResult::NotStarted => fill_rect(hdc, &marker, p.link),
         }
     }
     draw_label(
@@ -1248,15 +1269,16 @@ pub fn draw_text_link(
             hdc,
             &mut text,
             &mut text_bounds,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
         );
         let mut size = SIZE::default();
-        // The underline appears only on approach: at rest the link reads
-        // as colored text (Fluent link grammar).
-        if (state.hovered || state.pressed)
-            && GetTextExtentPoint32W(hdc, &text, &mut size).as_bool()
-        {
-            let underline_y = bounds.top + (bounds.bottom - bounds.top + size.cy) / 2;
+        // The underline appears on approach (Fluent link grammar) and stays
+        // visible at rest in High Contrast so links stay distinguishable from
+        // plain static labels.
+        let show_underline = state.hovered || state.pressed || crate::theme_contrast::active();
+        if show_underline && GetTextExtentPoint32W(hdc, &text, &mut size).as_bool() {
+            let underline_y =
+                (bounds.top + (bounds.bottom - bounds.top + size.cy) / 2).min(bounds.bottom - 1);
             let pen = CreatePen(PEN_STYLE(PS_SOLID.0), sp(1, scale).max(1), COLORREF(color));
             if !pen.is_invalid() {
                 let old_pen = SelectObject(hdc, HGDIOBJ(pen.0));
@@ -1274,21 +1296,96 @@ pub fn draw_text_link(
 }
 
 fn draw_arrow(hdc: HDC, x: i32, y: i32, up: bool, color: u32, scale: i32) {
+    let (half_w, half_h) = (sp(4, scale), sp(2, scale));
+    let thickness = sp(2, scale).max(2);
+    let cy = y - thickness / 2;
+    let points = if up {
+        [
+            GpPoint {
+                X: x - half_w,
+                Y: cy + half_h,
+            },
+            GpPoint {
+                X: x,
+                Y: cy - half_h,
+            },
+            GpPoint {
+                X: x + half_w,
+                Y: cy + half_h,
+            },
+            GpPoint {
+                X: x + half_w,
+                Y: cy + half_h + thickness,
+            },
+            GpPoint {
+                X: x,
+                Y: cy - half_h + thickness,
+            },
+            GpPoint {
+                X: x - half_w,
+                Y: cy + half_h + thickness,
+            },
+        ]
+    } else {
+        [
+            GpPoint {
+                X: x - half_w,
+                Y: cy - half_h,
+            },
+            GpPoint {
+                X: x,
+                Y: cy + half_h,
+            },
+            GpPoint {
+                X: x + half_w,
+                Y: cy - half_h,
+            },
+            GpPoint {
+                X: x + half_w,
+                Y: cy - half_h + thickness,
+            },
+            GpPoint {
+                X: x,
+                Y: cy + half_h + thickness,
+            },
+            GpPoint {
+                X: x - half_w,
+                Y: cy - half_h + thickness,
+            },
+        ]
+    };
+    if ensure_started() {
+        let _guard = crate::runtime::lock(&DRAW_LOCK);
+        if let Some(graphics) = unsafe { GraphicsGuard::new(hdc) }
+            && let Some(brush) = unsafe { BrushGuard::new(color) }
+            && unsafe {
+                GdipFillPolygonI(
+                    graphics.0,
+                    brush.0,
+                    points.as_ptr(),
+                    points.len() as i32,
+                    FillModeWinding,
+                )
+            }
+            .0 == 0
+        {
+            return;
+        }
+    }
     unsafe {
         let pen = CreatePen(PEN_STYLE(PS_SOLID.0), sp(1, scale).max(1), COLORREF(color));
         if pen.is_invalid() {
             return;
         }
         let old = SelectObject(hdc, HGDIOBJ(pen.0));
-        let (half_w, half_h) = (sp(4, scale), sp(2, scale));
         if up {
             let _ = MoveToEx(hdc, x - half_w, y + half_h, None);
             let _ = LineTo(hdc, x, y - half_h);
-            let _ = LineTo(hdc, x + half_w, y + half_h);
+            let _ = LineTo(hdc, x + half_w + 1, y + half_h + 1);
         } else {
             let _ = MoveToEx(hdc, x - half_w, y - half_h, None);
             let _ = LineTo(hdc, x, y + half_h);
-            let _ = LineTo(hdc, x + half_w, y - half_h);
+            let _ = LineTo(hdc, x + half_w + 1, y - half_h - 1);
         }
         SelectObject(hdc, old);
         let _ = DeleteObject(HGDIOBJ(pen.0));

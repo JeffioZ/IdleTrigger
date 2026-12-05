@@ -13,6 +13,7 @@ use windows::Win32::Graphics::Gdi::HFONT;
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetDlgItem, GetWindowLongPtrW, GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER,
     SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, WM_GETTEXT, WM_GETTEXTLENGTH,
+    WM_SETFONT,
 };
 use windows::core::PCWSTR;
 
@@ -320,10 +321,23 @@ pub unsafe fn apply(parent: HWND, specs: &[ControlSpec]) {
                 continue;
             }
             match &spec.kind {
-                ControlKind::Label { .. }
-                | ControlKind::CheckBox
-                | ControlKind::Button
-                | ControlKind::Link => {
+                ControlKind::Label { .. } => {
+                    if matches!(spec.font, FontRole::Section | FontRole::PageTitle) {
+                        let _ = SendMessageW(
+                            existing,
+                            WM_SETFONT,
+                            Some(WPARAM(spec.font.resolve().0 as usize)),
+                            Some(LPARAM(0)),
+                        );
+                    }
+                    if spec.manages_caption() {
+                        let text = spec.caption();
+                        if control_text(existing) != text {
+                            let _ = SetWindowTextW(existing, PCWSTR(crate::wide(&text).as_ptr()));
+                        }
+                    }
+                }
+                ControlKind::CheckBox | ControlKind::Button | ControlKind::Link => {
                     if spec.manages_caption() {
                         let text = spec.caption();
                         if control_text(existing) != text {

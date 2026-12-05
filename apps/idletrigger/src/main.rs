@@ -181,7 +181,7 @@ fn panel_font_status() -> HFONT {
 pub(crate) const PANEL_CLIENT_WIDTH: i32 = 486;
 // Three feature cards and a footer with lock-key controls and navigation.
 // An available update adds its own row below this fixed content height.
-const PANEL_CLIENT_HEIGHT: i32 = 538;
+const PANEL_CLIENT_HEIGHT: i32 = 530;
 // Internal window messages (WM_APP range). 0x8001 is tray::CALLBACK_MSG.
 const WM_IDLE_WARN: u32 = 0x8002;
 const WM_IDLE_CANCEL: u32 = 0x8003;
@@ -973,6 +973,9 @@ unsafe extern "system" fn hidden_proc(
                 };
                 if let Some(locked) = locked {
                     SESSION_LOCKED.store(locked, Ordering::SeqCst);
+                    if !locked {
+                        popups::reseed_lock_keys();
+                    }
                     log_line(&format!(
                         "session {}",
                         if locked { "locked" } else { "unlocked" }
@@ -1216,6 +1219,11 @@ pub(crate) fn guarded_proc(
     lparam: LPARAM,
     body: impl FnOnce() -> LRESULT,
 ) -> LRESULT {
+    if msg == windows::Win32::UI::WindowsAndMessaging::WM_NCACTIVATE
+        && let Some(result) = choice::handle_owner_ncactivate(hwnd, wparam, lparam)
+    {
+        return result;
+    }
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
         Ok(result) => result,
         Err(payload) => {
@@ -1447,10 +1455,11 @@ fn draw_panel_item_impl(item: &nativeform::DrawItem, dc: HDC, bounds: &RECT) {
                 ink.text = p.danger_surface_text;
                 ink.border = p.danger_border;
                 // The quiet grammar takes its pressed border from `accent`
-                // (accent_pressed only rides the emphasis variant) — swap it
-                // or the press flashes the normal accent blue. danger_focus
-                // is near-white in light mode; danger_border reads in both.
+                // Pressed uses ink.link on non-emphasis chips (and
+                // accent_pressed on emphasis) — override all three so pressing
+                // Exit never flashes accent blue.
                 ink.accent = p.danger_pressed;
+                ink.link = p.danger_pressed;
                 ink.accent_pressed = p.danger_pressed;
                 ink.focus = p.danger_border;
             }
@@ -1463,7 +1472,7 @@ fn draw_panel_item_impl(item: &nativeform::DrawItem, dc: HDC, bounds: &RECT) {
                 p.surface,
                 state,
                 paint::control_radius(),
-                false,
+                id == IDC_THEME_SWITCH,
             );
         } else if is_link_id(id) {
             let state = nativeform::control_state(item.control, item.state);
@@ -1567,7 +1576,7 @@ unsafe fn draw_section_static(
             dc,
             &mut text,
             &mut text_bounds,
-            gdi::DT_LEFT | gdi::DT_VCENTER | gdi::DT_SINGLELINE,
+            gdi::DT_LEFT | gdi::DT_VCENTER | gdi::DT_SINGLELINE | gdi::DT_END_ELLIPSIS,
         );
         gdi::SelectObject(dc, old);
     }
@@ -1596,14 +1605,7 @@ unsafe fn draw_section_static(
 /// end ellipsis — long attributions never wrap into a half-clipped second
 /// line; the full text rides the line's tooltip.
 fn subtitle_dot_color(control: HWND, p: &theme::Palette) -> Option<u32> {
-    // High-contrast mode sticks strictly to system palette tokens.
-    let amber = if theme_contrast::palette().is_some() {
-        p.focus
-    } else if theme::is_dark() {
-        0x001E_96E6 // RGB(230, 150, 30)
-    } else {
-        0x0000_78C8 // RGB(200, 120, 0)
-    };
+    let amber = p.warning;
     if control == hwnd(&LBL_POWER_SUMMARY) {
         let power = effective_power_state();
         if warning::active_seconds_left().is_some() {
@@ -2552,8 +2554,7 @@ fn create_windows() {
             subtitle_font,
         );
         y += SECTION_H + TITLE_GAP;
-        // Leave extra breathing room below the navigation buttons.
-        let footer_card_h = BUTTON_H + LABEL_GAP + CHIP_H + CARD_PAD_Y + 16;
+        let footer_card_h = BUTTON_H + LABEL_GAP + CHIP_H + 2 * CARD_PAD_Y;
         make_card(IDC_CARD_BASE + 3, y, footer_card_h);
         let screen_y = y + CARD_PAD_Y;
         owner_static(
@@ -2871,7 +2872,7 @@ fn layout_header_links(panel: HWND) {
             return;
         };
         let text = window_text(link);
-        let width = scale(measured_text_width(panel, panel_font_subtitle(), &text).max(16));
+        let width = scale((measured_text_width(panel, panel_font_subtitle(), &text) + 2).max(16));
         let x = match left_of {
             Some(other) => {
                 let Ok(anchor) = (unsafe { GetDlgItem(Some(panel), other as i32) }) else {
@@ -2982,9 +2983,8 @@ fn layout_footer_links(panel: HWND) {
         x += width + gap;
     }
     if has_version {
-        let remaining_left = x - gap;
-        let remaining_width = scale(row_x) + row_w - remaining_left;
-        x = remaining_left + (remaining_width - vw).max(0) / 2;
+        let min_x = x;
+        x = (scale(row_x) + row_w - vw).max(min_x);
         let _ = unsafe {
             SetWindowPos(
                 version,

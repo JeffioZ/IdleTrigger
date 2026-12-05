@@ -606,7 +606,7 @@ fn switch_paints_smooth_and_aligned_at_every_dpi_and_theme() {
                 let track_h = paint::sp(20, scale);
                 let thumb_d = paint::sp(16, scale);
                 let inset = ((track_h - thumb_d) / 2).max(1);
-                let track_left = (width - track_w) / 2;
+                let track_left = width - track_w - paint::sp(2, scale);
                 let center_y = height / 2;
 
                 let render = |active: bool| {
@@ -1171,7 +1171,7 @@ fn switch_animation_progress_places_thumb_between_ends() {
         let track_w = paint::sp(40, scale);
         let track_h = paint::sp(20, scale);
         let thumb_d = paint::sp(16, scale);
-        let track_left = (width - track_w) / 2;
+        let track_left = width - track_w - paint::sp(2, scale);
         let center_y = height / 2;
         let left_center = track_left + ((track_h - thumb_d) / 2).max(1) + thumb_d / 2;
         let right_center = track_left + track_w - ((track_h - thumb_d) / 2).max(1) - thumb_d / 2;
