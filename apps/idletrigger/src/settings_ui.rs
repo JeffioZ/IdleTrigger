@@ -596,6 +596,18 @@ fn invalidate_well(hwnd: HWND, edit_id: i32) {
     crate::nativeform::invalidate_field_well(get(hwnd, card), get(hwnd, edit_id));
 }
 
+static INVALID_FIELD: AtomicI32 = AtomicI32::new(0);
+
+fn set_invalid_field(hwnd: HWND, id: i32) {
+    let previous = INVALID_FIELD.swap(id, Ordering::SeqCst);
+    if previous != 0 && previous != id {
+        invalidate_well(hwnd, previous);
+    }
+    if id != 0 {
+        invalidate_well(hwnd, id);
+    }
+}
+
 /// Edits hosted on each section card (by card control id): the card paints
 /// their wells.
 fn card_field_ids(card_id: i32) -> &'static [i32] {
@@ -828,6 +840,7 @@ fn populate(hwnd: HWND) {
         idle_action,
         warning,
         idle_enhanced,
+        idle_fullscreen,
         theme_mode,
         light_time,
         dark_time,
@@ -859,6 +872,7 @@ fn populate(hwnd: HWND) {
             c.idle_action.clone(),
             c.idle_warning_seconds,
             c.idle_enhanced_monitor,
+            c.idle_pause_fullscreen,
             c.theme_mode.clone(),
             c.theme_light_time.clone(),
             c.theme_dark_time.clone(),
@@ -883,11 +897,13 @@ fn populate(hwnd: HWND) {
     });
 
     AUTOSTART_BASE.store(autostart, Ordering::SeqCst);
+    set_invalid_field(hwnd, 0);
     for (id, value) in [
         (ID_KEEP_SCREEN, keep_screen),
         (ID_BATTERY_ALLOWED, battery_allowed),
         (ID_PAUSE_ON_LOCK, pause_on_lock),
         (ID_IDLE_ENHANCED, idle_enhanced),
+        (ID_IDLE_FULLSCREEN, idle_fullscreen),
         (ID_THEME_BATTERY, theme_battery),
         (ID_THEME_FULLSCREEN, theme_fullscreen),
         (ID_LOCK_KEYS, lock_keys),
@@ -1169,6 +1185,7 @@ fn page_ids(page: i32) -> &'static [i32] {
             ID_WARNING_LBL,
             ID_WARNING_SECONDS,
             ID_IDLE_ENHANCED,
+            ID_IDLE_FULLSCREEN,
         ],
         1 => &[
             ID_PAGE_TITLE_THEME,
@@ -1221,6 +1238,7 @@ fn page_ids(page: i32) -> &'static [i32] {
             ID_PROJECT_HOME_LBL,
             ID_PROJECT_HOME,
             ID_APP_UPDATE_AUTO,
+            ID_APP_OPEN_DATA,
             ID_APP_UPDATE_CHECK,
         ],
         _ => &[
@@ -1363,6 +1381,7 @@ fn collect_draft(hwnd: HWND) -> Draft {
         warning: control_text(hwnd, ID_WARNING_SECONDS).trim().parse().ok(),
         idle_action_idx: combo_sel(hwnd, ID_IDLE_ACTION).min(IDLE_ACTIONS.len() - 1),
         idle_enhanced: is_checked(hwnd, ID_IDLE_ENHANCED),
+        idle_fullscreen: is_checked(hwnd, ID_IDLE_FULLSCREEN),
         theme_mode_idx: combo_sel(hwnd, ID_THEME_MODE),
         light_time: control_text(hwnd, ID_LIGHT_TIME),
         dark_time: control_text(hwnd, ID_DARK_TIME),
@@ -1416,6 +1435,7 @@ fn save() {
         let draft = collect_draft(hwnd);
         if let Some((page, id, key)) = validate_draft(&draft) {
             set_validation(hwnd, &t_pub(key), true);
+            set_invalid_field(hwnd, id);
             PAGE.store(page, Ordering::SeqCst);
             apply_dependent_states(hwnd);
             crate::present_layout(hwnd);
@@ -1426,6 +1446,7 @@ fn save() {
             }
             return;
         }
+        set_invalid_field(hwnd, 0);
 
         let autostart_edited = draft.autostart != AUTOSTART_BASE.load(Ordering::SeqCst);
         let Some(base) = crate::runtime::lock(&DRAFT_BASE).clone() else {
@@ -1566,6 +1587,24 @@ unsafe fn open_project_home(hwnd: HWND) {
     }
 }
 
+unsafe fn open_data_folder(hwnd: HWND) {
+    let dir = crate::runtime::config_path()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let _ = std::fs::create_dir_all(&dir);
+    let dir_str = dir.to_string_lossy();
+    unsafe {
+        let _ = windows::Win32::UI::Shell::ShellExecuteW(
+            Some(hwnd),
+            windows::core::w!("open"),
+            PCWSTR(wide(&dir_str).as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+}
+
 unsafe fn create_tooltip(hwnd: HWND) {
     // (control id, i18n key) pairs — Go settingsTooltipBindings().
     static TOOLS: &[(i32, &str)] = &[
@@ -1581,6 +1620,7 @@ unsafe fn create_tooltip(hwnd: HWND) {
         (ID_WARNING_LBL, "tip_idle_warning_seconds"),
         (ID_WARNING_SECONDS, "tip_idle_warning_seconds"),
         (ID_IDLE_ENHANCED, "tip_idle_enhanced"),
+        (ID_IDLE_FULLSCREEN, "tip_idle_pause_fullscreen"),
         (ID_THEME_MODE_LBL, "tip_theme_mode"),
         (ID_THEME_MODE, "tip_theme_mode"),
         (ID_LIGHT_TIME_LBL, "tip_theme_light_time"),
@@ -1612,6 +1652,7 @@ unsafe fn create_tooltip(hwnd: HWND) {
         (ID_AUTOSTART, "tip_autostart"),
         (ID_LOGGING, "tip_logging"),
         (ID_APP_UPDATE_AUTO, "tip_update_auto"),
+        (ID_APP_OPEN_DATA, "tip_open_data_dir"),
         (ID_PROJECT_HOME, "tip_project_home"),
         (ID_CANCEL, "tip_settings_cancel"),
         (ID_SAVE, "tip_settings_save"),
@@ -1638,6 +1679,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                 match code {
                     EN_CHANGE => {
                         set_text(hwnd, ID_VALIDATION, "");
+                        set_invalid_field(hwnd, 0);
                         LRESULT(0)
                     }
                     // The well follows focus: repaint just that well, not
@@ -1697,9 +1739,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                 LRESULT(0)
             }
             WM_SETCURSOR => {
-                // Hand cursor over the project-home link (Go wmSetCursor).
+                // Hand cursor over clickable links (Go wmSetCursor).
                 let target = HWND(wparam.0 as *mut _);
-                if (target == get(hwnd, ID_PROJECT_HOME))
+                if (target == get(hwnd, ID_PROJECT_HOME) || target == get(hwnd, ID_APP_OPEN_DATA))
                     && let Ok(hand) = LoadCursorW(None, IDC_HAND)
                 {
                     let _ = SetCursor(Some(hand));
@@ -1965,6 +2007,7 @@ unsafe fn draw_settings_item_impl(
                 let state = crate::paint::ControlState {
                     focused: GetFocus() == edit,
                     disabled: !IsWindowEnabled(edit).as_bool(),
+                    invalid: INVALID_FIELD.load(Ordering::SeqCst) == *edit_id,
                     ..Default::default()
                 };
                 crate::paint::draw_field(
@@ -1979,18 +2022,20 @@ unsafe fn draw_settings_item_impl(
                 );
             }
         }
-    } else if id == ID_PROJECT_HOME {
+    } else if id == ID_PROJECT_HOME || id == ID_APP_OPEN_DATA {
         let state = crate::nativeform::control_state(item.control, item.state);
+        let bg = if id == ID_APP_OPEN_DATA {
+            p.surface
+        } else {
+            p.window_bg
+        };
         crate::paint::draw_text_link(
             dc,
             bounds,
             crate::kit::fonts::body(),
             &label,
             p,
-            // The fix link sits below the card on the window background;
-            // the project-home link rides the app page card face... both
-            // read fine on the window color, and CLIPC targets cards only.
-            p.window_bg,
+            bg,
             state,
             scale,
         );
@@ -2011,12 +2056,21 @@ unsafe fn draw_settings_item_impl(
                 ID_TAB_NOTIFICATIONS,
                 ID_TAB_APP,
             ][page as usize];
+        let nav_icon = match id {
+            ID_TAB_POWER => Some("\u{E7E8}"),
+            ID_TAB_THEME => Some("\u{E706}"),
+            ID_TAB_APPEARANCE => Some("\u{E790}"),
+            ID_TAB_NOTIFICATIONS => Some("\u{EA8F}"),
+            ID_TAB_APP => Some("\u{E713}"),
+            _ => None,
+        };
         crate::paint::draw_nav_item(
             dc,
             bounds,
             crate::kit::fonts::section(),
             crate::kit::fonts::body(),
             &label,
+            nav_icon,
             p,
             p.window_bg,
             state,
@@ -2124,9 +2178,9 @@ fn handle_click(hwnd: HWND, idc: i32) {
                 }
             }
             ID_KEEP_SCREEN | ID_BATTERY_ALLOWED | ID_PAUSE_ON_LOCK | ID_IDLE_ENHANCED
-            | ID_THEME_BATTERY | ID_THEME_FULLSCREEN | ID_HOTKEYS | ID_AUTOSTART | ID_LOGGING
-            | ID_APP_UPDATE_AUTO | ID_LOCK_KEYS | ID_LOCK_CAPS | ID_LOCK_NUM | ID_LOCK_SCROLL
-            | ID_LOCK_FULLSCREEN => {
+            | ID_IDLE_FULLSCREEN | ID_THEME_BATTERY | ID_THEME_FULLSCREEN | ID_HOTKEYS
+            | ID_AUTOSTART | ID_LOGGING | ID_APP_UPDATE_AUTO | ID_LOCK_KEYS | ID_LOCK_CAPS
+            | ID_LOCK_NUM | ID_LOCK_SCROLL | ID_LOCK_FULLSCREEN => {
                 // Owner-drawn checkboxes keep state in CHECKS. The flight
                 // animates the flip with the same glide the panel uses.
                 let before = is_checked(hwnd, idc);
@@ -2164,6 +2218,7 @@ fn handle_click(hwnd: HWND, idc: i32) {
                 start_appearance_restore(hwnd, true);
             }
             ID_PROJECT_HOME => open_project_home(hwnd),
+            ID_APP_OPEN_DATA => open_data_folder(hwnd),
             ID_APP_UPDATE_CHECK => on_update_check_button(),
             ID_SAVE => save(),
             ID_CANCEL => close_request(),

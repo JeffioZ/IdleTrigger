@@ -23,6 +23,7 @@ pub struct Config {
     pub idle_action: String,
     pub idle_warning_seconds: i32,
     pub idle_enhanced_monitor: bool,
+    pub idle_pause_fullscreen: bool,
     pub automation_enabled: bool,
     pub hotkeys_enabled: bool,
     pub lock_keys_enabled: bool,
@@ -90,6 +91,7 @@ impl Default for Config {
             idle_action: "sleep".to_string(),
             idle_warning_seconds: 30,
             idle_enhanced_monitor: false,
+            idle_pause_fullscreen: false,
             automation_enabled: true,
             hotkeys_enabled: false,
             lock_keys_enabled: false,
@@ -337,6 +339,8 @@ fn read_config(
             .unwrap_or(defaults.idle_warning_seconds),
         idle_enhanced_monitor: as_bool(document, "idle_enhanced_monitor", bad_fields)
             .unwrap_or(defaults.idle_enhanced_monitor),
+        idle_pause_fullscreen: as_bool(document, "idle_pause_fullscreen", bad_fields)
+            .unwrap_or(defaults.idle_pause_fullscreen),
         automation_enabled: as_bool(document, "automation_enabled", bad_fields)
             .unwrap_or(defaults.automation_enabled),
         hotkeys_enabled: as_bool(document, "hotkeys_enabled", bad_fields)
@@ -502,6 +506,11 @@ fn save_candidate(
         document,
         "idle_enhanced_monitor",
         config.idle_enhanced_monitor,
+    );
+    set_bool(
+        document,
+        "idle_pause_fullscreen",
+        config.idle_pause_fullscreen,
     );
     set_bool(document, "automation_enabled", config.automation_enabled);
     set_bool(document, "hotkeys_enabled", config.hotkeys_enabled);
@@ -821,6 +830,7 @@ mod save_tests {
             idle_action: "hibernate".into(),
             idle_warning_seconds: 45,
             idle_enhanced_monitor: true,
+            idle_pause_fullscreen: true,
             automation_enabled: false,
             hotkeys_enabled: true,
             lock_keys_enabled: true,

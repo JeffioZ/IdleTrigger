@@ -67,8 +67,19 @@ pub fn create_for_panel(panel: HWND) {
             Some(WPARAM(crate::panel_font_body().0 as usize)),
             Some(LPARAM(0)),
         );
-        // The WS_EX_TOPMOST style from creation keeps the tip above other
-        // windows; nothing further to do here.
+        // comctl32 docs recommend explicit HWND_TOPMOST after creation so the
+        // tip reliably stays above topmost panels and secondary forms.
+        let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowPos(
+            tip,
+            Some(windows::Win32::UI::WindowsAndMessaging::HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE
+                | windows::Win32::UI::WindowsAndMessaging::SWP_NOSIZE
+                | windows::Win32::UI::WindowsAndMessaging::SWP_NOACTIVATE,
+        );
 
         // (control id, caption source) pairs — Go tooltips.go mapping plus
         // the segmented control, chip strips, and header action links. ONE
@@ -113,6 +124,35 @@ pub fn register_controls(window: HWND) {
     for (id, source) in TOOLS {
         unsafe {
             add_tool(window, id, &source.render());
+        }
+    }
+}
+
+/// Unregister child handles from the shared tooltip before a secondary form destroys.
+pub fn unregister_controls(window: HWND) {
+    unsafe {
+        let tip = HWND(TOOLTIP_HWND.load(Ordering::SeqCst) as *mut _);
+        if tip.is_invalid() {
+            return;
+        }
+        for (id, _) in TOOLS {
+            let target = get_panel_child(window, id);
+            if target.is_invalid() {
+                continue;
+            }
+            let tool = TTTOOLINFOW {
+                cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32,
+                uFlags: TTF_IDISHWND,
+                hwnd: window,
+                uId: target.0 as usize,
+                ..Default::default()
+            };
+            let _ = SendMessageW(
+                tip,
+                windows::Win32::UI::Controls::TTM_DELTOOLW,
+                Some(WPARAM(0)),
+                Some(LPARAM(&tool as *const _ as isize)),
+            );
         }
     }
 }
@@ -342,8 +382,9 @@ pub fn refresh_all(panel: HWND) {
         if SUPPRESS.load(Ordering::SeqCst) {
             return;
         }
-        // The wrap width was fixed at creation; keep it in step with the
-        // current DPI instead of wrapping at the startup resolution forever.
+        // The wrap width and font were fixed at creation; keep both in step
+        // with the target window's current DPI.
+        let _dpi = crate::dpi::Scope::window(panel);
         static LAST_WIDTH: AtomicIsize = AtomicIsize::new(-1);
         let width = crate::scale_pub(360) as isize;
         if LAST_WIDTH.swap(width, Ordering::SeqCst) != width {
@@ -352,6 +393,12 @@ pub fn refresh_all(panel: HWND) {
                 TTM_SETMAXTIPWIDTH,
                 Some(WPARAM(0)),
                 Some(LPARAM(width)),
+            );
+            let _ = SendMessageW(
+                tip,
+                0x0030, // WM_SETFONT
+                Some(WPARAM(crate::panel_font_body().0 as usize)),
+                Some(LPARAM(0)),
             );
         }
         static LAST: std::sync::Mutex<std::collections::BTreeMap<(isize, usize), String>> =
@@ -451,6 +498,7 @@ pub fn set_focus_tip(control: HWND, active: bool) {
         {
             return; // the control has no registered tool
         }
+        let mut track_xy = None;
         if active {
             FOCUS_OWNER.store(panel.0 as isize, Ordering::SeqCst);
             FOCUS_TIP.store(control.0 as isize, Ordering::SeqCst);
@@ -462,6 +510,7 @@ pub fn set_focus_tip(control: HWND, active: bool) {
                 Some(LPARAM(&tool as *const _ as isize)),
             );
             let (x, y) = track_position(control);
+            track_xy = Some((x, y));
             let _ = SendMessageW(
                 tip,
                 TTM_TRACKPOSITION,
@@ -477,6 +526,27 @@ pub fn set_focus_tip(control: HWND, active: bool) {
             Some(WPARAM(active as usize)),
             Some(LPARAM(&tool as *const _ as isize)),
         );
+        if let Some((x, y)) = track_xy {
+            // TTF_ABSOLUTE disables comctl32 edge-clamping, so once the tip
+            // is realized with its true dimensions, keep it inside the work
+            // area (and flip above the control if it overflows the bottom).
+            let mut tip_rect = RECT::default();
+            if GetWindowRect(tip, &mut tip_rect).is_ok() {
+                let tw = (tip_rect.right - tip_rect.left).max(0);
+                let th = (tip_rect.bottom - tip_rect.top).max(0);
+                let (nx, ny) = clamp_track_position(control, x, y, tw, th);
+                if (nx, ny) != (x, y) {
+                    let _ = SendMessageW(
+                        tip,
+                        TTM_TRACKPOSITION,
+                        None,
+                        Some(LPARAM(
+                            (((ny as isize) & 0xFFFF) << 16) | ((nx as isize) & 0xFFFF),
+                        )),
+                    );
+                }
+            }
+        }
         if !active {
             // Restore hover semantics: a tool left with TTF_TRACK keeps
             // ignoring the mouse, which is how one tip could monopolize the
@@ -535,6 +605,41 @@ unsafe fn track_position(control: HWND) -> (i32, i32) {
         let x = rect.left.clamp(work.left, (work.right - 1).max(work.left));
         let y = (rect.bottom + gap).clamp(work.top, (work.bottom - 1).max(work.top));
         (x, y)
+    }
+}
+
+/// Clamps a realized focus tooltip's `(x, y)` using its actual size `(tw, th)`,
+/// flipping above `control` when it would overflow the bottom of the work area.
+unsafe fn clamp_track_position(control: HWND, x: i32, y: i32, tw: i32, th: i32) -> (i32, i32) {
+    unsafe {
+        let mut rect = RECT::default();
+        if GetWindowRect(control, &mut rect).is_err() {
+            return (x, y);
+        }
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(
+            MonitorFromWindow(control, MONITOR_DEFAULTTONEAREST),
+            &mut info,
+        )
+        .as_bool()
+        {
+            return (x, y);
+        }
+        let work = info.rcWork;
+        let gap = crate::scale_pub(4);
+        let nx = x.clamp(work.left, (work.right - tw).max(work.left));
+        let mut ny = y;
+        if ny + th > work.bottom {
+            let above = rect.top - gap - th;
+            if above >= work.top {
+                ny = above;
+            }
+        }
+        ny = ny.clamp(work.top, (work.bottom - th).max(work.top));
+        (nx, ny)
     }
 }
 

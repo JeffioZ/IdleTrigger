@@ -21,6 +21,7 @@ pub(crate) struct Draft {
     pub warning: Option<i32>,
     pub idle_action_idx: usize,
     pub idle_enhanced: bool,
+    pub idle_fullscreen: bool,
     pub theme_mode_idx: usize,
     pub light_time: String,
     pub dark_time: String,
@@ -152,6 +153,7 @@ impl Draft {
                 .position(|a| *a == c.idle_action)
                 .unwrap_or(0),
             idle_enhanced: c.idle_enhanced_monitor,
+            idle_fullscreen: c.idle_pause_fullscreen,
             theme_mode_idx: usize::from(c.theme_mode == "sunrise"),
             light_time: c.theme_light_time.clone(),
             dark_time: c.theme_dark_time.clone(),
@@ -196,6 +198,7 @@ pub(crate) fn draft_config(draft: &Draft, base: &Config) -> Config {
     c.idle_action = IDLE_ACTIONS[draft.idle_action_idx].to_string();
     c.idle_warning_seconds = draft.warning.unwrap_or(30);
     c.idle_enhanced_monitor = draft.idle_enhanced;
+    c.idle_pause_fullscreen = draft.idle_fullscreen;
     c.theme_mode = if draft.theme_mode_idx == 1 {
         "sunrise"
     } else {
@@ -264,6 +267,7 @@ pub(crate) fn merge_settings(
     merge!("settings_idle_action", idle_action);
     merge!("settings_idle_warning_seconds", idle_warning_seconds);
     merge!("settings_idle_title", idle_enhanced_monitor);
+    merge!("settings_idle_pause_fullscreen", idle_pause_fullscreen);
     merge!(
         "settings_theme_schedule_group",
         theme_mode,
@@ -414,6 +418,10 @@ mod tests {
         reps.push((
             "idle_enhanced",
             Box::new(|c: &mut Config| c.idle_enhanced_monitor = !c.idle_enhanced_monitor),
+        ));
+        reps.push((
+            "idle_pause_fullscreen",
+            Box::new(|c: &mut Config| c.idle_pause_fullscreen = !c.idle_pause_fullscreen),
         ));
         reps.push((
             "theme_mode",

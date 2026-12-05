@@ -240,6 +240,77 @@ pub fn font(size: i32, weight: i32, underline: bool) -> HFONT {
     handle
 }
 
+fn font_face_installed(face: &str) -> bool {
+    unsafe {
+        let mut lf = LOGFONTW {
+            lfHeight: -16,
+            lfWeight: 400,
+            lfCharSet: windows::Win32::Graphics::Gdi::FONT_CHARSET(1),
+            ..Default::default()
+        };
+        for (dst, ch) in lf.lfFaceName.iter_mut().zip(face.encode_utf16()) {
+            *dst = ch;
+        }
+        let font = CreateFontIndirectW(&lf);
+        if font.is_invalid() {
+            return false;
+        }
+        let dc = windows::Win32::Graphics::Gdi::GetDC(None);
+        let mut matched = false;
+        if !dc.is_invalid() {
+            let old = windows::Win32::Graphics::Gdi::SelectObject(
+                dc,
+                windows::Win32::Graphics::Gdi::HGDIOBJ(font.0),
+            );
+            let mut buf = [0u16; 64];
+            let len = windows::Win32::Graphics::Gdi::GetTextFaceW(dc, Some(&mut buf));
+            if len > 0 {
+                let actual = String::from_utf16_lossy(&buf[..(len as usize).saturating_sub(1)]);
+                matched = actual.eq_ignore_ascii_case(face);
+            }
+            windows::Win32::Graphics::Gdi::SelectObject(dc, old);
+            let _ = windows::Win32::Graphics::Gdi::ReleaseDC(None, dc);
+        }
+        let _ = windows::Win32::Graphics::Gdi::DeleteObject(
+            windows::Win32::Graphics::Gdi::HGDIOBJ(font.0),
+        );
+        matched
+    }
+}
+
+fn icon_font_face() -> Option<&'static str> {
+    static FACE: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
+    *FACE.get_or_init(|| {
+        let candidates: &[&str] = if crate::system::is_windows_11() {
+            &["Segoe Fluent Icons", "Segoe MDL2 Assets"]
+        } else {
+            &["Segoe MDL2 Assets"]
+        };
+        candidates
+            .iter()
+            .copied()
+            .find(|face| font_face_installed(face))
+    })
+}
+
+/// System vector icon font (Segoe Fluent Icons on Windows 11 with fallback to
+/// Segoe MDL2 Assets), cached per DPI scale. Returns `None` if neither font is
+/// installed on this system so callers can degrade cleanly to plain text.
+pub fn icon_font(size: i32) -> Option<HFONT> {
+    let face = icon_font_face()?;
+    let mut lf = LOGFONTW {
+        lfHeight: -scale(size),
+        lfWeight: 400,
+        lfCharSet: windows::Win32::Graphics::Gdi::FONT_CHARSET(1), // DEFAULT_CHARSET
+        lfQuality: windows::Win32::Graphics::Gdi::FONT_QUALITY(5), // CLEARTYPE_QUALITY
+        ..Default::default()
+    };
+    for (dst, ch) in lf.lfFaceName.iter_mut().zip(face.encode_utf16()) {
+        *dst = ch;
+    }
+    Some(cached_font(&lf))
+}
+
 const CONTROL_SUBCLASS: usize = 0x49544443;
 #[derive(Clone, Copy)]
 struct FontState {

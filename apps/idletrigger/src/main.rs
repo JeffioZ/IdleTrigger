@@ -1038,10 +1038,10 @@ unsafe extern "system" fn hidden_proc(
                     );
                 }
                 // An explicit check (tray menu or the settings button) found a
-                // newer release: open the one-click confirm by itself.
-                if selfupdate::take_update_prompt() {
+                // newer release (stable or prerelease): open the confirm dialog.
+                if let Some(offer) = selfupdate::take_update_prompt() {
                     showed_dialog = true;
-                    update_prompt_and_begin();
+                    update_prompt_offer(offer);
                 }
                 finish_theme_requests();
                 automation::show_save_errors();
@@ -1391,9 +1391,16 @@ fn draw_panel_item_impl(item: &nativeform::DrawItem, dc: HDC, bounds: &RECT) {
     let label = window_text(item.control);
     unsafe {
         if (STATIC_SECTION_BASE..STATIC_SECTION_BASE + 9).contains(&id) {
-            draw_section_static(dc, bounds, &label, p, scale);
+            draw_section_static(dc, bounds, id - STATIC_SECTION_BASE, &label, p, scale);
         } else if (STATIC_SUBTITLE_BASE..STATIC_SUBTITLE_BASE + 9).contains(&id) {
-            draw_subtitle_static(dc, bounds, &label, p);
+            draw_subtitle_static(
+                dc,
+                bounds,
+                &label,
+                p,
+                subtitle_dot_color(item.control, p),
+                scale,
+            );
         } else if (IDC_CARD_BASE..IDC_CARD_BASE + 9).contains(&id) {
             // Section card face: the rounded surface that groups its rows.
             paint::draw_surface(
@@ -1500,7 +1507,14 @@ fn draw_panel_item_impl(item: &nativeform::DrawItem, dc: HDC, bounds: &RECT) {
 /// whitespace alone. High contrast keeps the old accent bar and divider —
 /// with no color gradation available, the extra structure is the only
 /// grouping cue that survives.
-unsafe fn draw_section_static(dc: HDC, bounds: &RECT, label: &str, p: &theme::Palette, scale: i32) {
+unsafe fn draw_section_static(
+    dc: HDC,
+    bounds: &RECT,
+    section_index: usize,
+    label: &str,
+    p: &theme::Palette,
+    scale: i32,
+) {
     use windows::Win32::Foundation::COLORREF;
     use windows::Win32::Graphics::Gdi as gdi;
     paint::fill_rect(dc, bounds, p.window_bg);
@@ -1524,6 +1538,27 @@ unsafe fn draw_section_static(dc: HDC, bounds: &RECT, label: &str, p: &theme::Pa
             gdi::DT_LEFT | gdi::DT_VCENTER | gdi::DT_SINGLELINE | gdi::DT_CALCRECT,
         );
         let mut text_bounds = *bounds;
+        if !high_contrast && !text.is_empty() {
+            let glyph = match section_index {
+                0 => Some("\u{E7E8}"), // Power & Idle
+                1 => Some("\u{E823}"), // Automation
+                2 => Some("\u{E706}"), // Day/Night Theme
+                3 => Some("\u{E712}"), // More
+                _ => None,
+            };
+            if let (Some(glyph), Some(icon_font)) = (glyph, dpi::icon_font(12)) {
+                let icon_w = paint::sp(15, scale);
+                let icon_rect = RECT {
+                    left: bounds.left,
+                    top: bounds.top,
+                    right: bounds.left + icon_w,
+                    bottom: bounds.bottom,
+                };
+                paint::draw_label(dc, &icon_rect, icon_font, glyph, p.accent, true, 0, 0);
+                gdi::SetTextColor(dc, COLORREF(color));
+                text_bounds.left += icon_w + paint::sp(5, scale);
+            }
+        }
         if high_contrast {
             // The measured title leaves room for the divider that follows.
             text_bounds.left += paint::sp(10, scale);
@@ -1560,7 +1595,62 @@ unsafe fn draw_section_static(dc: HDC, bounds: &RECT, label: &str, p: &theme::Pa
 /// Muted status line under a row (Go drawStatic subtitle). One line with an
 /// end ellipsis — long attributions never wrap into a half-clipped second
 /// line; the full text rides the line's tooltip.
-unsafe fn draw_subtitle_static(dc: HDC, bounds: &RECT, label: &str, p: &theme::Palette) {
+fn subtitle_dot_color(control: HWND, p: &theme::Palette) -> Option<u32> {
+    // High-contrast mode sticks strictly to system palette tokens.
+    let amber = if theme_contrast::palette().is_some() {
+        p.focus
+    } else if theme::is_dark() {
+        0x001E_96E6 // RGB(230, 150, 30)
+    } else {
+        0x0000_78C8 // RGB(200, 120, 0)
+    };
+    if control == hwnd(&LBL_POWER_SUMMARY) {
+        let power = effective_power_state();
+        if warning::active_seconds_left().is_some() {
+            Some(p.danger_border)
+        } else if timed_nosleep_state().is_some()
+            || (power.requested && !power.awake)
+            || (power.idle_requested && !power.idle_running())
+            || (power.idle_running()
+                && cfg_map(|c| c.idle_pause_fullscreen)
+                && display::foreground_is_fullscreen())
+        {
+            Some(amber)
+        } else if power.awake || power.idle_running() {
+            Some(p.accent)
+        } else {
+            Some(p.muted)
+        }
+    } else if control == hwnd(&LBL_AUTOMATION_SUMMARY) {
+        let enabled_rules = crate::runtime::lock(&automation::RULES)
+            .iter()
+            .any(|r| r.enabled);
+        if cfg_map(|c| c.automation_enabled) && enabled_rules {
+            Some(p.accent)
+        } else {
+            Some(p.muted)
+        }
+    } else if control == hwnd(&LBL_THEME_SCHEDULE) {
+        if theme_engine::snooze_deadline().is_some() {
+            Some(amber)
+        } else if cfg_map(|c| c.theme_switch_enabled) {
+            Some(p.accent)
+        } else {
+            Some(p.muted)
+        }
+    } else {
+        None
+    }
+}
+
+unsafe fn draw_subtitle_static(
+    dc: HDC,
+    bounds: &RECT,
+    label: &str,
+    p: &theme::Palette,
+    dot_color: Option<u32>,
+    scale: i32,
+) {
     use windows::Win32::Foundation::COLORREF;
     use windows::Win32::Graphics::Gdi as gdi;
     paint::fill_rect(dc, bounds, p.surface);
@@ -1570,6 +1660,12 @@ unsafe fn draw_subtitle_static(dc: HDC, bounds: &RECT, label: &str, p: &theme::P
     unsafe {
         let mut text: Vec<u16> = label.encode_utf16().collect();
         let mut text_bounds = *bounds;
+        if let Some(color) = dot_color {
+            let d = paint::sp(6, scale).max(4);
+            let cy = bounds.top + (bounds.bottom - bounds.top - d) / 2;
+            paint::draw_status_dot(dc, bounds.left, cy, d, color);
+            text_bounds.left += d + paint::sp(6, scale);
+        }
         gdi::SetTextColor(dc, COLORREF(p.muted));
         gdi::SetBkMode(dc, gdi::TRANSPARENT);
         let old = gdi::SelectObject(dc, gdi::HGDIOBJ(panel_font_status().0));
@@ -1901,7 +1997,7 @@ fn pre_translate_dialog(msg: &windows::Win32::UI::WindowsAndMessaging::MSG) -> b
         if root.is_invalid() {
             return false;
         }
-        if ctx_ui::handle_key(root, msg.wParam.0) {
+        if ctx_ui::handle_key(root, msg.wParam.0) || automation_ui::handle_key(root, msg.wParam.0) {
             return true;
         }
         let default = ctx_ui::default_button(root)
@@ -1977,10 +2073,11 @@ fn create_windows() {
         if !CLASSES_REGISTERED.swap(true, Ordering::SeqCst) {
             register_class(instance, w!("IdleTriggerHiddenWindow"), hidden_proc);
             register_class(instance, w!("IdleTriggerPanel"), panel_proc);
-            register_class(
+            register_class_with_style(
                 instance,
                 w!("IdleTriggerIdleWarning"),
                 warning::warning_proc,
+                windows::Win32::UI::WindowsAndMessaging::CS_DROPSHADOW,
             );
         }
 
@@ -2591,6 +2688,20 @@ fn register_class(
     name: PCWSTR,
     proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
 ) {
+    register_class_with_style(
+        instance,
+        name,
+        proc,
+        windows::Win32::UI::WindowsAndMessaging::WNDCLASS_STYLES(0),
+    );
+}
+
+fn register_class_with_style(
+    instance: windows::Win32::Foundation::HMODULE,
+    name: PCWSTR,
+    proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
+    style: windows::Win32::UI::WindowsAndMessaging::WNDCLASS_STYLES,
+) {
     unsafe {
         // winresource embeds the app icon as the first icon group; title
         // bars stay blank without a class icon.
@@ -2604,6 +2715,7 @@ fn register_class(
                 .unwrap_or_default()
             });
         let wc = WNDCLASSW {
+            style,
             lpfnWndProc: Some(proc),
             hInstance: instance.into(),
             lpszClassName: name,
@@ -3618,14 +3730,38 @@ fn finish_theme_requests() {
         }
     }
 }
-/// One-click update, shared by the panel link and the settings button: one
-/// confirm (owned by the frontmost window), then a worker downloads (if
-/// needed), applies and requests the exit.
+/// One-click update from the panel link (always a stable offer).
 pub fn update_prompt_and_begin() {
     let Some(version) = selfupdate::pending_update_version() else {
         return;
     };
-    let body = t_args("update_confirm_body", &[&version]);
+    if !confirm_update_dialog(&version, false) {
+        return;
+    }
+    selfupdate::begin_update(version);
+    refresh_update_button();
+    settings_ui::refresh_update_status();
+}
+
+/// One-click update from an explicit manual check (may be a prerelease).
+fn update_prompt_offer(offer: selfupdate::UpdateOffer) {
+    if !confirm_update_dialog(&offer.version, offer.prerelease) {
+        return;
+    }
+    selfupdate::begin_update_offer(offer);
+    refresh_update_button();
+    settings_ui::refresh_update_status();
+}
+
+fn confirm_update_dialog(version: &str, prerelease: bool) -> bool {
+    let body = t_args(
+        if prerelease {
+            "update_confirm_prerelease_body"
+        } else {
+            "update_confirm_body"
+        },
+        &[version],
+    );
     use windows::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO};
     let owner = active_modal_window().unwrap_or_else(|| hwnd(&PANEL));
     let choice = unsafe {
@@ -3636,12 +3772,7 @@ pub fn update_prompt_and_begin() {
             MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
         )
     };
-    if choice != IDYES {
-        return;
-    }
-    selfupdate::begin_update(version);
-    refresh_update_button();
-    settings_ui::refresh_update_status();
+    choice == IDYES
 }
 
 fn on_toggle(code: usize) {
@@ -3866,11 +3997,12 @@ pub(crate) fn idle_status_active() -> bool {
 
 fn power_status_impl(compact: bool) -> (String, String) {
     let power = effective_power_state();
-    let (idle_action, idle_enhanced, idle_warning) = cfg_map(|c| {
+    let (idle_action, idle_enhanced, idle_warning, idle_pause_fullscreen) = cfg_map(|c| {
         (
             c.idle_action.clone(),
             c.idle_enhanced_monitor,
             c.idle_warning_seconds,
+            c.idle_pause_fullscreen,
         )
     });
     // Reason attribution: which task and/or the timed overlay is keeping the
@@ -3949,6 +4081,21 @@ fn power_status_impl(compact: bool) -> (String, String) {
         pick(
             "panel_status_paused_automation",
             "status_paused_by_automation",
+        )
+    } else if idle_pause_fullscreen && display::foreground_is_fullscreen() {
+        pick(
+            "panel_status_paused_fullscreen",
+            "status_paused_by_fullscreen",
+        )
+    } else if let Some(left) = warning::active_seconds_left() {
+        let key = if compact {
+            "status_monitor_warning"
+        } else {
+            "status_monitor_warning_verbose"
+        };
+        t_args(
+            key,
+            &[&left.to_string(), &t(&format!("menu_action_{idle_action}"))],
         )
     } else {
         // Compact feeds the one-row panel summary (arrow, minimal words);
@@ -4322,11 +4469,12 @@ fn apply_stay_awake() {
 
 fn idle_settings() -> idle_monitor::Settings {
     let power = effective_power_state();
-    let (warning, action, enhanced) = cfg_map(|c| {
+    let (warning, action, enhanced, pause_fullscreen) = cfg_map(|c| {
         (
             c.idle_warning_seconds,
             c.idle_action.clone(),
             c.idle_enhanced_monitor,
+            c.idle_pause_fullscreen,
         )
     });
     let threshold = Duration::from_secs(power.idle_minutes as u64 * 60);
@@ -4348,8 +4496,9 @@ fn idle_settings() -> idle_monitor::Settings {
         .max(min_warning)
         .as_secs() as i32;
     let warning = warning.min(warn_ceiling);
+    let fullscreen_paused = pause_fullscreen && display::foreground_is_fullscreen();
     idle_monitor::Settings {
-        enabled: power.idle_running(),
+        enabled: power.idle_running() && !fullscreen_paused,
         threshold,
         warning: Duration::from_secs(warning as u64),
         action,

@@ -62,6 +62,8 @@ idle_action = "sleep"
 idle_warning_seconds = 30
 # 增强空闲监测：适合系统睡眠也被固定间隔空闲刷新干扰的机器；默认关闭，普通键鼠操作仍会重置计时 / Enhanced idle detection for machines where system sleep is disturbed by fixed-interval idle refreshes; off by default, and normal keyboard or mouse input still resets idle time
 idle_enhanced_monitor = false
+# 全屏应用运行时暂停空闲动作（看视频、演示或全屏游戏时防误触发）/ Pause idle actions while a fullscreen app is active (videos, presentations, games)
+idle_pause_fullscreen = false
 
 # -- 昼夜主题 / Day/Night Theme --
 # 启用按时间自动切换 Windows 深浅色 / Automatically switch Windows light/dark theme by schedule

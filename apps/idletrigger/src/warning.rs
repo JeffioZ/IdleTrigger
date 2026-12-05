@@ -64,6 +64,8 @@ pub(crate) unsafe fn ensure_created(font: windows::Win32::Graphics::Gdi::HFONT) 
         .expect("warning window");
         WARNING.store(warning.0 as isize, Ordering::SeqCst);
         crate::dpi::install(warning);
+        theme::apply_to_window(warning);
+        theme::apply_popup_chrome(warning);
 
         let warn_text = static_text(&ControlSpec {
             parent: warning,
@@ -119,19 +121,20 @@ pub(crate) unsafe extern "system" fn warning_proc(
                 LRESULT(0)
             }
             WM_DRAWITEM => popups::draw_warning_button(lparam),
+            windows::Win32::UI::WindowsAndMessaging::WM_PAINT => {
+                popups::paint_warning_frame(hwnd_);
+                LRESULT(0)
+            }
             windows::Win32::UI::WindowsAndMessaging::WM_ERASEBKGND => {
-                let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
-                let mut client = RECT::default();
-                let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd_, &mut client);
-                let _ = windows::Win32::Graphics::Gdi::FillRect(hdc, &client, theme::bg_brush());
+                popups::erase_warning_bg(hwnd_, wparam);
                 LRESULT(1)
             }
             windows::Win32::UI::WindowsAndMessaging::WM_CTLCOLORSTATIC
             | windows::Win32::UI::WindowsAndMessaging::WM_CTLCOLORBTN
             | windows::Win32::UI::WindowsAndMessaging::WM_CTLCOLOREDIT
             | windows::Win32::UI::WindowsAndMessaging::WM_CTLCOLORLISTBOX => {
-                crate::paint_static(wparam, lparam);
-                LRESULT(theme::bg_brush().0 as isize)
+                popups::paint_warning_static(wparam, lparam);
+                LRESULT(theme::elevated_brush().0 as isize)
             }
             _ => DefWindowProcW(hwnd_, msg, wparam, lparam),
         }
@@ -160,6 +163,7 @@ pub(crate) fn show_warning() {
         if let Ok(cancel) = GetDlgItem(Some(warning), IDC_WARN_CANCEL as i32) {
             set_control_text(cancel, &t("common_cancel"));
         }
+        center_on_screen(warning);
         popups::layout_warning(warning, hwnd(&WARN_TEXT), &[IDC_WARN_CANCEL]);
         center_on_screen(warning);
         viewport::fit(warning);
@@ -190,6 +194,18 @@ pub(crate) fn center_on_screen(hwnd_: HWND) {
         let (x, y) = crate::display::centered_on(anchor, width, height);
         let _ = MoveWindow(hwnd_, x, y, width, height, false);
     }
+}
+
+pub(crate) fn is_active() -> bool {
+    WARNING_ACTIVE.load(Ordering::SeqCst)
+}
+
+pub(crate) fn active_seconds_left() -> Option<i32> {
+    if !WARNING_ACTIVE.load(Ordering::SeqCst) {
+        return None;
+    }
+    let left = WARN_SECONDS_LEFT.load(Ordering::SeqCst);
+    (left > 0).then_some(left)
 }
 
 pub(crate) fn tick_warning() {

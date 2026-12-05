@@ -99,6 +99,8 @@ pub(crate) const ID_RESTORE_HINT: i32 = 212;
 // panel link).
 pub(crate) const ID_APP_UPDATE_AUTO: i32 = 214;
 pub(crate) const ID_APP_UPDATE_CHECK: i32 = 215;
+pub(crate) const ID_APP_OPEN_DATA: i32 = 216;
+pub(crate) const ID_IDLE_FULLSCREEN: i32 = 217;
 
 /// Session state for the wallpaper library: seeded from the config when the
 /// settings window opens, mutated by Add/Remove, committed on Save.
@@ -148,6 +150,8 @@ pub(crate) fn idle_action_labels() -> Vec<String> {
 /// refresh both run through it, so captions and combo items can never
 /// drift between the two sites.
 pub(crate) fn power_page_spec() -> Vec<crate::kit::spec::ControlSpec> {
+    let (idle_slot0, idle_w0) = row_slot(ROW_W, 2, 0);
+    let (idle_slot1, idle_w1) = row_slot(ROW_W, 2, 1);
     let mut specs = vec![
         ControlSpec::card(CARD_BASE, (CONTENT_X, 114, CARD_W, 152)),
         ControlSpec::label(
@@ -190,7 +194,12 @@ pub(crate) fn power_page_spec() -> Vec<crate::kit::spec::ControlSpec> {
         ControlSpec::checkbox(
             ID_IDLE_ENHANCED,
             "menu_idle_enhanced",
-            (ROW_X, 308, ROW_W, CHECK_H),
+            (ROW_X + idle_slot0, 308, idle_w0, CHECK_H),
+        ),
+        ControlSpec::checkbox(
+            ID_IDLE_FULLSCREEN,
+            "settings_idle_pause_fullscreen",
+            (ROW_X + idle_slot1, 308, idle_w1, CHECK_H),
         ),
     ];
     // The two timing numbers share a row (half-width label+field pairs,
@@ -434,6 +443,10 @@ pub(crate) fn app_page_spec(hwnd: HWND) -> Vec<crate::kit::spec::ControlSpec> {
         // CJK advance boxes carry extra trailing space (Go optical fix).
         link_x -= 10;
     }
+    let data_dir_label = t_pub("settings_open_data_dir");
+    let data_dir_w = (logical_text_width(hwnd, crate::kit::fonts::body(), &data_dir_label, 120)
+        + 2)
+    .min(ROW_RIGHT - 164 - GAP - ROW_X);
     vec![
         ControlSpec::card(CARD_BASE + 7, (CONTENT_X, 114, CARD_W, 228)),
         ControlSpec::label(
@@ -462,6 +475,11 @@ pub(crate) fn app_page_spec(hwnd: HWND) -> Vec<crate::kit::spec::ControlSpec> {
         // Wider than the footer buttons: the phase captions ("Check for
         // updates", "Downloading 100%") must not wrap inside
         // draw_button_label's word-break on wide-Latin system fonts.
+        ControlSpec::link_key(
+            ID_APP_OPEN_DATA,
+            "settings_open_data_dir",
+            (ROW_X, 298 + (BTN_H - 22) / 2, data_dir_w, 22),
+        ),
         ControlSpec::button_init(
             ID_APP_UPDATE_CHECK,
             "menu_check_updates",

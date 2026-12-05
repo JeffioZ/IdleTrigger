@@ -188,6 +188,9 @@ fn set_action_items(button: HWND, items: &[(String, String, bool)], menu: bool) 
     {
         data.update_caption = false;
         data.menu = menu;
+        if menu {
+            data.selected = -1;
+        }
     }
     unsafe {
         let _ = SetWindowTextW(button, PCWSTR(caption.as_ptr()));
@@ -325,7 +328,11 @@ pub fn value(button: HWND) -> String {
     choices()
         .as_ref()
         .and_then(|m| m.get(&(button.0 as isize)))
-        .and_then(|d| d.items.get(d.selected.max(0) as usize))
+        .and_then(|d| {
+            usize::try_from(d.selected)
+                .ok()
+                .and_then(|i| d.items.get(i))
+        })
         .map(|item| item.value.clone())
         .unwrap_or_default()
 }
@@ -413,7 +420,11 @@ pub fn draw_button(
     let label = choices()
         .as_ref()
         .and_then(|m| m.get(&(button.0 as isize)))
-        .and_then(|d| d.items.get(d.selected.max(0) as usize))
+        .and_then(|d| {
+            usize::try_from(d.selected)
+                .ok()
+                .and_then(|i| d.items.get(i))
+        })
         .map(|item| item.label.clone())
         .unwrap_or_default();
     state.open = OPEN_BUTTON.load(Ordering::SeqCst) == button.0 as isize;
@@ -457,7 +468,12 @@ fn widest_row(button: HWND) -> i32 {
         }
         windows::Win32::Graphics::Gdi::SelectObject(hdc, old);
         let _ = windows::Win32::Graphics::Gdi::ReleaseDC(Some(button), hdc);
-        widest + 2 * crate::scale_pub(6) + crate::scale_pub(36)
+        let scrollbar_slack = if labels.len() > MAX_VISIBLE {
+            crate::scale_pub(14)
+        } else {
+            0
+        };
+        widest + 2 * crate::scale_pub(6) + crate::scale_pub(36) + scrollbar_slack
     }
 }
 
@@ -512,7 +528,7 @@ fn open(button: HWND, owner: HWND, id: i32) {
             None,
         )
         .expect("choice popup");
-        let work = crate::display::work_area_for(owner);
+        let work = crate::display::work_area_for(button);
         let visible = visible_rows(count).min(row_count(&RECT {
             bottom: work.bottom - work.top,
             ..Default::default()
@@ -534,7 +550,7 @@ fn open(button: HWND, owner: HWND, id: i32) {
             let measured = widest_row(button);
             width = width.max(measured).min(work.right - work.left);
         }
-        // Below with a 1px gap; flip above when it would overflow.
+        // Below with a 1px gap; flip above/below when the preferred side overflows.
         let prefer_above = choices()
             .as_ref()
             .and_then(|m| m.get(&(button.0 as isize)))
@@ -545,24 +561,44 @@ fn open(button: HWND, owner: HWND, id: i32) {
             .is_some_and(|data| data.centered);
         let mut x = if centered {
             anchor.left + (anchor.right - anchor.left - width) / 2
+        } else if menu && width > anchor.right - anchor.left {
+            let mut owner_rect = RECT::default();
+            let aligns_right = GetWindowRect(owner, &mut owner_rect).is_ok()
+                && anchor.left + width > owner_rect.right
+                && anchor.right - width >= work.left;
+            if aligns_right {
+                anchor.right - width
+            } else {
+                anchor.left
+            }
         } else {
             anchor.left
         }
         .max(work.left);
-        let mut y = if prefer_above {
-            anchor.top - height - crate::scale_pub(1)
-        } else {
-            anchor.bottom + crate::scale_pub(1)
-        };
-        if y + height > work.bottom {
-            y = anchor.top - height - crate::scale_pub(1);
-        }
         if x + width > work.right {
-            x = work.right - width;
+            x = (work.right - width).max(work.left);
         }
-        if y < work.top {
-            y = work.top;
-        }
+        let gap = crate::scale_pub(1);
+        let above_y = anchor.top - height - gap;
+        let below_y = anchor.bottom + gap;
+        let mut y = if prefer_above {
+            if above_y >= work.top {
+                above_y
+            } else if below_y + height <= work.bottom
+                || work.bottom - anchor.bottom >= anchor.top - work.top
+            {
+                below_y
+            } else {
+                above_y
+            }
+        } else if below_y + height <= work.bottom {
+            below_y
+        } else if above_y >= work.top || anchor.top - work.top > work.bottom - anchor.bottom {
+            above_y
+        } else {
+            below_y
+        };
+        y = y.clamp(work.top, (work.bottom - height).max(work.top));
         if let Some(data) = choices()
             .as_mut()
             .and_then(|m| m.get_mut(&(button.0 as isize)))
@@ -613,9 +649,15 @@ fn open(button: HWND, owner: HWND, id: i32) {
             SWP_SHOWWINDOW,
         );
         // Own all mouse input while open so a click ANYWHERE outside commits
-        // the dismissal (Go popup message filter behavior).
+        // the dismissal (Go popup message filter behavior). Reset the cursor
+        // immediately: while captured Windows stops sending WM_SETCURSOR, so
+        // opening from a hyperlink (e.g. panel "New...") would otherwise lock
+        // the hand cursor across the whole screen.
         let _ = SetFocus(Some(popup));
         let _ = SetCapture(popup);
+        if let Ok(arrow) = LoadCursorW(None, IDC_ARROW) {
+            let _ = SetCursor(Some(arrow));
+        }
         repaint(button);
     }
 }
@@ -764,7 +806,7 @@ unsafe fn paint_popup(hdc: windows::Win32::Graphics::Gdi::HDC, client: &RECT) {
         paint::control_radius(),
     );
     let button = OPEN_BUTTON.load(Ordering::SeqCst);
-    let (items, selected, hover, first, pressed) =
+    let (items, selected, hover, first, pressed, menu) =
         match choices().as_ref().and_then(|m| m.get(&button)) {
             Some(data) => (
                 data.items.clone(),
@@ -772,8 +814,9 @@ unsafe fn paint_popup(hdc: windows::Win32::Graphics::Gdi::HDC, client: &RECT) {
                 data.hover,
                 data.first,
                 data.pressed,
+                data.menu,
             ),
-            None => (Vec::new(), 0, -1, 0, -1),
+            None => (Vec::new(), -1, -1, 0, -1, false),
         };
     let font = font_for(HWND(button as *mut _));
     let capacity = row_count(client);
@@ -803,7 +846,7 @@ unsafe fn paint_popup(hdc: windows::Win32::Graphics::Gdi::HDC, client: &RECT) {
             p,
             p.elevated,
             state,
-            index == selected,
+            !menu && index == selected,
             item.danger,
             paint::control_radius(),
             scale(),
@@ -1023,7 +1066,7 @@ fn scroll_rows(delta: i32) {
 }
 
 /// Next selectable row from `start` moving by `delta` (Go nextSelectable).
-fn next_selectable(start: i32, delta: i32) -> i32 {
+fn next_selectable(start: i32, delta: i32) -> Option<i32> {
     let button = OPEN_BUTTON.load(Ordering::SeqCst);
     let count = choices()
         .as_ref()
@@ -1037,11 +1080,11 @@ fn next_selectable(start: i32, delta: i32) -> i32 {
             .and_then(|m| m.get(&button))
             .is_some_and(|d| !d.items[index as usize].header);
         if selectable {
-            return index;
+            return Some(index);
         }
         index += delta;
     }
-    start
+    None
 }
 
 /// Moves hover/focus to a row and keeps it inside the scroll window.
@@ -1054,6 +1097,9 @@ fn move_focus(row: i32) {
         .get_or_insert_with(Default::default)
         .get_mut(&button)
     {
+        if row < 0 || row >= data.items.len() as i32 {
+            return;
+        }
         let mut client = RECT::default();
         unsafe {
             let _ = GetClientRect(HWND(data.popup as *mut _), &mut client);
@@ -1069,6 +1115,34 @@ fn move_focus(row: i32) {
             if data.popup != 0 {
                 let _ = InvalidateRect(Some(HWND(data.popup as *mut _)), None, false);
             }
+        }
+    }
+}
+
+/// Refreshes hovered row under the current cursor after wheel scrolling.
+unsafe fn refresh_hover_from_cursor(hwnd: HWND) {
+    unsafe {
+        let mut pt = POINT::default();
+        if GetCursorPos(&mut pt).is_err()
+            || !windows::Win32::Graphics::Gdi::ScreenToClient(hwnd, &mut pt).as_bool()
+        {
+            return;
+        }
+        let mut client = RECT::default();
+        let _ = GetClientRect(hwnd, &mut client);
+        let row = if pt.x < client.left || pt.x >= client.right {
+            -1
+        } else {
+            row_at(&client, pt.y)
+        };
+        let button = OPEN_BUTTON.load(Ordering::SeqCst);
+        if let Some(data) = choices()
+            .get_or_insert_with(Default::default)
+            .get_mut(&button)
+            && data.hover != row
+        {
+            data.hover = row;
+            let _ = InvalidateRect(Some(hwnd), None, false);
         }
     }
 }
@@ -1128,6 +1202,24 @@ unsafe extern "system" fn popup_proc(
                 let delta = WHEEL_DELTA.load(Ordering::SeqCst) + ((wparam.0 >> 16) as i16 as i32);
                 WHEEL_DELTA.store(delta % 120, Ordering::SeqCst);
                 scroll_rows(-(delta / 120));
+                refresh_hover_from_cursor(hwnd);
+                LRESULT(0)
+            }
+            0x0204 | 0x0207 => {
+                // WM_RBUTTONDOWN / WM_MBUTTONDOWN outside dismisses the popup.
+                let mut client = RECT::default();
+                let _ = GetClientRect(hwnd, &mut client);
+                let point = POINT {
+                    x: (lparam.0 & 0xFFFF) as i16 as i32,
+                    y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+                };
+                if point.x < client.left
+                    || point.x >= client.right
+                    || point.y < client.top
+                    || point.y >= client.bottom
+                {
+                    close(false);
+                }
                 LRESULT(0)
             }
             WM_LBUTTONDOWN => {
@@ -1165,15 +1257,19 @@ unsafe extern "system" fn popup_proc(
                     x: (lparam.0 & 0xFFFF) as i16 as i32,
                     y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
                 };
-                let mut chosen = if point.x < client.left || point.x >= client.right {
+                let outside = point.x < client.left
+                    || point.x >= client.right
+                    || point.y < client.top
+                    || point.y >= client.bottom;
+                let mut chosen = if outside {
                     -1
                 } else {
                     row_at(&client, point.y)
                 };
                 let pressed = choices()
-                    .as_ref()
-                    .and_then(|m| m.get(&OPEN_BUTTON.load(Ordering::SeqCst)))
-                    .map(|d| d.pressed)
+                    .as_mut()
+                    .and_then(|m| m.get_mut(&OPEN_BUTTON.load(Ordering::SeqCst)))
+                    .map(|d| std::mem::replace(&mut d.pressed, -1))
                     .unwrap_or(-1);
                 if chosen != pressed {
                     chosen = -1;
@@ -1181,9 +1277,21 @@ unsafe extern "system" fn popup_proc(
                 if chosen >= 0 {
                     let button = OPEN_BUTTON.load(Ordering::SeqCst);
                     select_index(HWND(button as *mut _), chosen);
+                    close(true);
+                } else if outside || pressed >= 0 {
+                    close(false);
+                } else {
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
-                close(chosen >= 0);
                 LRESULT(0)
+            }
+            0x0104 => {
+                // WM_SYSKEYDOWN: Alt+Up / Alt+Down closes the popup like native ComboBox.
+                if matches!(wparam.0, 0x26 | 0x28) {
+                    close(false);
+                    return LRESULT(0);
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
             }
             WM_KEYDOWN => match wparam.0 {
                 0x1B | 0x73 => {
@@ -1204,14 +1312,14 @@ unsafe extern "system" fn popup_proc(
                 }
                 0x25 | 0x27 | 0x48 | 0x4B | 0x4D | 0x50 | 0x57 => LRESULT(0), // swallow
                 0x26 => {
-                    // Up: previous selectable row.
-                    let hover = choices()
+                    // Up: previous selectable row (or last selectable when unhovered).
+                    let (hover, count) = choices()
                         .as_ref()
                         .and_then(|m| m.get(&OPEN_BUTTON.load(Ordering::SeqCst)))
-                        .map(|d| d.hover)
-                        .unwrap_or(-1);
-                    let next = next_selectable(hover.max(0), -1);
-                    if next != hover {
+                        .map(|d| (d.hover, d.items.len() as i32))
+                        .unwrap_or((-1, 0));
+                    let start = if hover < 0 { count } else { hover };
+                    if let Some(next) = next_selectable(start, -1) {
                         move_focus(next);
                     }
                     LRESULT(0)
@@ -1223,16 +1331,52 @@ unsafe extern "system" fn popup_proc(
                         .and_then(|m| m.get(&OPEN_BUTTON.load(Ordering::SeqCst)))
                         .map(|d| d.hover)
                         .unwrap_or(-1);
-                    let next = next_selectable(hover.max(-1), 1);
-                    if next != hover {
+                    if let Some(next) = next_selectable(hover.max(-1), 1) {
+                        move_focus(next);
+                    }
+                    LRESULT(0)
+                }
+                0x21 => {
+                    // PageUp: jump one page up, landing on a selectable row.
+                    let mut client = RECT::default();
+                    let _ = GetClientRect(hwnd, &mut client);
+                    let page = row_count(&client).max(1);
+                    let hover = choices()
+                        .as_ref()
+                        .and_then(|m| m.get(&OPEN_BUTTON.load(Ordering::SeqCst)))
+                        .map(|d| d.hover)
+                        .unwrap_or(0);
+                    let target = (hover.max(0) - page + 1).max(0);
+                    if let Some(next) =
+                        next_selectable(target, -1).or_else(|| next_selectable(-1, 1))
+                    {
+                        move_focus(next);
+                    }
+                    LRESULT(0)
+                }
+                0x22 => {
+                    // PageDown: jump one page down, landing on a selectable row.
+                    let mut client = RECT::default();
+                    let _ = GetClientRect(hwnd, &mut client);
+                    let page = row_count(&client).max(1);
+                    let (hover, count) = choices()
+                        .as_ref()
+                        .and_then(|m| m.get(&OPEN_BUTTON.load(Ordering::SeqCst)))
+                        .map(|d| (d.hover, d.items.len() as i32))
+                        .unwrap_or((-1, 0));
+                    let target = (hover.max(0) + page - 1).min(count - 1);
+                    if let Some(next) =
+                        next_selectable(target, 1).or_else(|| next_selectable(count, -1))
+                    {
                         move_focus(next);
                     }
                     LRESULT(0)
                 }
                 0x24 => {
                     // Home.
-                    let next = next_selectable(-1, 1);
-                    move_focus(next);
+                    if let Some(next) = next_selectable(-1, 1) {
+                        move_focus(next);
+                    }
                     LRESULT(0)
                 }
                 0x23 => {
@@ -1242,8 +1386,9 @@ unsafe extern "system" fn popup_proc(
                         .and_then(|m| m.get(&OPEN_BUTTON.load(Ordering::SeqCst)))
                         .map(|d| d.items.len() as i32)
                         .unwrap_or(0);
-                    let next = next_selectable(count, -1);
-                    move_focus(next);
+                    if let Some(next) = next_selectable(count, -1) {
+                        move_focus(next);
+                    }
                     LRESULT(0)
                 }
                 0x0D | 0x20 => {

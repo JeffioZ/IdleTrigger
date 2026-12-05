@@ -32,6 +32,7 @@ pub struct ControlState {
     pub focused: bool,
     pub disabled: bool,
     pub active: bool,
+    pub invalid: bool,
     /// Whether the choice popup is open.
     pub open: bool,
 }
@@ -521,6 +522,17 @@ pub fn draw_surface(hdc: HDC, bounds: &RECT, background: u32, fill: u32, border:
 /// `fill` is the field's resting interior: the raised surface on window
 /// backgrounds, or the inset well color (window background) on card faces
 /// where a same-color fill would erase the field down to its border.
+/// Draws a small anti-aliased status dot (GDI+ circle via full-radius pill).
+pub fn draw_status_dot(hdc: HDC, x: i32, y: i32, diameter: i32, color: u32) {
+    let bounds = RECT {
+        left: x,
+        top: y,
+        right: x + diameter,
+        bottom: y + diameter,
+    };
+    let _ = fill_rounded_rect_impl(hdc, &bounds, diameter / 2, color, color, None);
+}
+
 pub fn draw_field(
     hdc: HDC,
     bounds: &RECT,
@@ -535,6 +547,8 @@ pub fn draw_field(
     if state.disabled {
         fill = p.disabled_surface;
         border = p.subtle_border;
+    } else if state.invalid {
+        border = p.danger_border;
     } else if state.focused {
         border = p.focus;
     } else if state.hovered {
@@ -741,6 +755,7 @@ pub fn draw_nav_item(
     font_active: HFONT,
     font_rest: HFONT,
     label: &str,
+    icon: Option<&str>,
     p: &Palette,
     background: u32,
     state: ControlState,
@@ -773,8 +788,29 @@ pub fn draw_nav_item(
             DrawResult::NotStarted => fill_rect(hdc, &bar, p.accent),
         }
     }
+    let text_left = if let (Some(glyph), Some(icon_font)) = (icon, crate::dpi::icon_font(14)) {
+        let icon_color = if state.disabled {
+            p.disabled_text
+        } else if state.active {
+            p.accent
+        } else if state.hovered || state.pressed {
+            p.link
+        } else {
+            p.muted
+        };
+        let icon_rect = RECT {
+            left: bounds.left + sp(12, scale),
+            top: bounds.top,
+            right: bounds.left + sp(30, scale),
+            bottom: bounds.bottom,
+        };
+        draw_label(hdc, &icon_rect, icon_font, glyph, icon_color, true, 0, 0);
+        bounds.left + sp(34, scale)
+    } else {
+        bounds.left + sp(14, scale)
+    };
     let text = RECT {
-        left: bounds.left + sp(14, scale),
+        left: text_left,
         top: bounds.top,
         right: bounds.right - sp(4, scale),
         bottom: bounds.bottom,

@@ -48,6 +48,7 @@ pub fn create() {
         let icon =
             LoadIconW(Some(instance.into()), PCWSTR(1usize as *const u16)).unwrap_or_default();
         let wc = WNDCLASSW {
+            style: windows::Win32::UI::WindowsAndMessaging::CS_DROPSHADOW,
             lpfnWndProc: Some(action_wnd_proc),
             hInstance: instance.into(),
             lpszClassName: class_name,
@@ -84,6 +85,7 @@ pub fn create() {
         crate::ACTION_WARN_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
         crate::dpi::install(hwnd);
         crate::theme::apply_to_window(hwnd);
+        crate::theme::apply_popup_chrome(hwnd);
 
         let text = CreateWindowExW(
             WINDOW_EX_STYLE(0),
@@ -184,6 +186,7 @@ pub fn show_pending() {
                 let _ = SetWindowTextW(button, PCWSTR(wide(&crate::t_pub(key)).as_ptr()));
             }
         }
+        center(hwnd);
         layout_warning(
             hwnd,
             HWND(TEXT.load(Ordering::SeqCst) as *mut _),
@@ -371,7 +374,9 @@ pub fn restart_after_resume() {
 /// our focused windows (focus dropped, our window still foreground); the
 /// card's cancel button covers every other situation.
 pub fn poll_escape() {
-    if crate::runtime::lock(&CURRENT).is_none() {
+    let action_active = crate::runtime::lock(&CURRENT).is_some();
+    let idle_active = crate::warning::is_active();
+    if !action_active && !idle_active {
         return;
     }
     unsafe {
@@ -390,7 +395,11 @@ pub fn poll_escape() {
         }
         let state = GetAsyncKeyState(i32::from(VK_ESCAPE.0));
         if state as u32 & 0x8000 != 0 {
-            close(true);
+            if action_active {
+                close(true);
+            } else {
+                crate::warning::cancel_warning("escape");
+            }
         }
     }
 }
@@ -463,13 +472,17 @@ unsafe extern "system" fn action_wnd_proc(
                     LRESULT(0)
                 }
                 windows::Win32::UI::WindowsAndMessaging::WM_DRAWITEM => draw_warning_button(lparam),
+                windows::Win32::UI::WindowsAndMessaging::WM_PAINT => {
+                    paint_warning_frame(hwnd);
+                    LRESULT(0)
+                }
                 windows::Win32::UI::WindowsAndMessaging::WM_ERASEBKGND => {
-                    erase_theme_bg(hwnd, wparam);
+                    erase_warning_bg(hwnd, wparam);
                     LRESULT(1)
                 }
                 windows::Win32::UI::WindowsAndMessaging::WM_CTLCOLORSTATIC => {
-                    paint_static_theme(wparam, lparam);
-                    LRESULT(crate::theme::bg_brush().0 as isize)
+                    paint_warning_static(wparam, lparam);
+                    LRESULT(crate::theme::elevated_brush().0 as isize)
                 }
                 WM_DESTROY => {
                     // A queued action can own the slot before this window shows
@@ -492,16 +505,18 @@ pub fn draw_warning_button(lparam: LPARAM) -> LRESULT {
     let Some(item) = crate::nativeform::draw_item(lparam) else {
         return LRESULT(0);
     };
+    let _dpi = crate::dpi::Scope::window(item.control);
     let paint = |dc, rect: &windows::Win32::Foundation::RECT| unsafe {
         let mut text = [0u16; 128];
         let len = windows::Win32::UI::WindowsAndMessaging::GetWindowTextW(item.control, &mut text);
+        let p = crate::theme::palette();
         crate::paint::draw_button(
             dc,
             rect,
             crate::make_font_pub(14, 400),
             &String::from_utf16_lossy(&text[..len.max(0) as usize]),
-            crate::theme::palette(),
-            crate::theme::bg_color(),
+            p,
+            p.elevated,
             crate::nativeform::control_state(item.control, item.state),
             crate::paint::control_radius(),
         );
@@ -514,7 +529,49 @@ pub fn draw_warning_button(lparam: LPARAM) -> LRESULT {
     LRESULT(1)
 }
 
-/// Themed background fill shared by the popup modules.
+/// Paints the elevated popup card surface and hairline border.
+pub unsafe fn paint_warning_frame(hwnd: HWND) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FrameRect, PAINTSTRUCT};
+    unsafe {
+        let mut ps = PAINTSTRUCT::default();
+        let hdc = BeginPaint(hwnd, &mut ps);
+        let mut client = RECT::default();
+        let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut client);
+        let p = crate::theme::palette();
+        let _ =
+            windows::Win32::Graphics::Gdi::FillRect(hdc, &client, crate::theme::elevated_brush());
+        let border = windows::Win32::Graphics::Gdi::CreateSolidBrush(COLORREF(p.border));
+        let _ = FrameRect(hdc, &client, border);
+        let _ = DeleteObject(HGDIOBJ(border.0));
+        let _ = EndPaint(hwnd, &ps);
+    }
+}
+
+/// Themed elevated background fill for the countdown warning popups.
+pub unsafe fn erase_warning_bg(hwnd: HWND, wparam: WPARAM) {
+    use windows::Win32::Foundation::RECT;
+    unsafe {
+        let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
+        let mut client = RECT::default();
+        let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut client);
+        let _ =
+            windows::Win32::Graphics::Gdi::FillRect(hdc, &client, crate::theme::elevated_brush());
+    }
+}
+
+/// Themed static text on the elevated countdown warning surface.
+pub unsafe fn paint_warning_static(wparam: WPARAM, _lparam: LPARAM) {
+    use windows::Win32::Graphics::Gdi::{SetBkColor, SetTextColor};
+    unsafe {
+        let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
+        let p = crate::theme::palette();
+        SetTextColor(hdc, windows::Win32::Foundation::COLORREF(p.text));
+        SetBkColor(hdc, windows::Win32::Foundation::COLORREF(p.elevated));
+    }
+}
+
+/// Themed background fill shared by secondary forms and dialogs.
 pub unsafe fn erase_theme_bg(hwnd: HWND, wparam: WPARAM) {
     use windows::Win32::Foundation::RECT;
     unsafe {
@@ -522,22 +579,6 @@ pub unsafe fn erase_theme_bg(hwnd: HWND, wparam: WPARAM) {
         let mut client = RECT::default();
         let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut client);
         let _ = windows::Win32::Graphics::Gdi::FillRect(hdc, &client, crate::theme::bg_brush());
-    }
-}
-
-/// Themed static text: primary color on the themed background.
-pub unsafe fn paint_static_theme(wparam: WPARAM, _lparam: LPARAM) {
-    use windows::Win32::Graphics::Gdi::{SetBkColor, SetTextColor};
-    unsafe {
-        let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
-        SetTextColor(
-            hdc,
-            windows::Win32::Foundation::COLORREF(crate::theme::text_color()),
-        );
-        SetBkColor(
-            hdc,
-            windows::Win32::Foundation::COLORREF(crate::theme::bg_color()),
-        );
     }
 }
 
@@ -612,6 +653,7 @@ struct NoticeState {
     rise: i32,
     animated: bool,
     position: (i32, i32),
+    last_rendered: Option<((i32, i32), u8)>,
 }
 
 static NOTICE: Mutex<Option<NoticeState>> = Mutex::new(None);
@@ -1002,7 +1044,7 @@ fn opacity_at(elapsed_ms: u128, initial: u8, animated: bool) -> u8 {
         return 0;
     }
     if !animated {
-        return 255;
+        return HOLD_OPACITY;
     }
     if elapsed_ms < ENTER_MS {
         return initial
@@ -1031,7 +1073,18 @@ fn hide_notice() {
     if let Some(state) = notice().as_mut() {
         state.shown = None;
         state.alpha = 0;
+        state.last_rendered = None;
     }
+}
+
+fn next_notice_delay_ms(elapsed_ms: u128, animated: bool) -> u32 {
+    if !animated {
+        return (HOLD_MS + EXIT_MS).saturating_sub(elapsed_ms).max(1) as u32;
+    }
+    if (ENTER_MS..HOLD_MS).contains(&elapsed_ms) {
+        return (HOLD_MS - elapsed_ms).max(1) as u32;
+    }
+    15
 }
 
 fn animate_notice(hwnd: HWND) {
@@ -1053,22 +1106,39 @@ fn animate_notice(hwnd: HWND) {
         hide_notice();
         return;
     }
-    let (mut position, alpha) = {
+    let (mut position, alpha, prev_rendered) = {
         let mut guard = notice();
         let Some(state) = guard.as_mut() else {
             return;
         };
         state.alpha = opacity_at(elapsed, state.initial_alpha, animated);
-        (state.position, state.alpha)
+        (state.position, state.alpha, state.last_rendered)
     };
     position.1 += rise_at(elapsed, rise, animated);
-    let ok = notice()
-        .as_ref()
-        .and_then(|s| s.surface.as_ref())
-        .map(|surface| unsafe { surface.present(hwnd, position, alpha) })
-        .unwrap_or(false);
-    if !ok {
-        hide_notice();
+    if prev_rendered != Some((position, alpha)) {
+        let ok = notice()
+            .as_ref()
+            .and_then(|s| s.surface.as_ref())
+            .map(|surface| unsafe { surface.present(hwnd, position, alpha) })
+            .unwrap_or(false);
+        if !ok {
+            hide_notice();
+            return;
+        }
+        if let Some(state) = notice().as_mut() {
+            state.last_rendered = Some((position, alpha));
+        }
+    }
+    unsafe {
+        if SetTimer(
+            Some(hwnd),
+            LN_TIMER,
+            next_notice_delay_ms(elapsed, animated),
+            None,
+        ) == 0
+        {
+            hide_notice();
+        }
     }
 }
 
@@ -1078,11 +1148,15 @@ pub fn show(vk: i32, on: bool) {
         if hwnd.is_invalid() {
             return;
         }
-        // System-action countdowns take priority; drop stale key notices.
-        let warning = crate::hwnd(&crate::ACTION_WARN_HWND);
-        if !warning.is_invalid()
-            && windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(warning).as_bool()
-        {
+        // System-action and idle countdowns take priority; drop stale key notices.
+        let action_warning = crate::hwnd(&crate::ACTION_WARN_HWND);
+        let idle_warning = crate::warning::hwnd_of_warning();
+        let any_warning_visible = (!action_warning.is_invalid()
+            && windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(action_warning).as_bool())
+            || (!idle_warning.is_invalid()
+                && windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(idle_warning)
+                    .as_bool());
+        if any_warning_visible {
             hide_notice();
             return;
         }
@@ -1093,10 +1167,19 @@ pub fn show(vk: i32, on: bool) {
             crate::t_pub(if on { "lock_keys_on" } else { "lock_keys_off" })
         );
         let foreground = GetForegroundWindow();
-        if foreground.is_invalid() {
-            return;
-        }
-        let monitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+        let monitor = if !foreground.is_invalid() {
+            MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST)
+        } else {
+            let mut pt = POINT::default();
+            if windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt).is_ok() {
+                windows::Win32::Graphics::Gdi::MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+            } else {
+                windows::Win32::Graphics::Gdi::MonitorFromPoint(
+                    POINT { x: 0, y: 0 },
+                    windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTOPRIMARY,
+                )
+            }
+        };
         let mut info = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
             ..Default::default()
@@ -1148,20 +1231,18 @@ pub fn show(vk: i32, on: bool) {
                 rise: 0,
                 animated: false,
                 position: (0, 0),
+                last_rendered: None,
             });
             state.surface = Some(surface);
             state.initial_alpha = state.alpha;
             state.rise = scale(4);
             state.animated = animated;
             state.position = position;
+            state.last_rendered = None;
             state.shown = Some(std::time::Instant::now());
         }
         animate_notice(hwnd);
         if reveal_notice(hwnd).is_err() {
-            hide_notice();
-            return;
-        }
-        if SetTimer(Some(hwnd), LN_TIMER, 15, None) == 0 {
             hide_notice();
         }
     }

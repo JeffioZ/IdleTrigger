@@ -365,6 +365,7 @@ pub fn control_state(control: HWND, item_state: u32) -> ControlState {
             && FOCUS_VISIBLE.load(std::sync::atomic::Ordering::SeqCst),
         disabled: item_state & ODS_DISABLED != 0,
         active: false,
+        invalid: false,
         open: false,
     }
 }

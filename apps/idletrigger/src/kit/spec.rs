@@ -207,6 +207,16 @@ impl ControlSpec {
         }
     }
 
+    pub fn link_key(id: i32, key: &'static str, rect: (i32, i32, i32, i32)) -> Self {
+        Self {
+            id,
+            kind: ControlKind::Link,
+            rect,
+            text: Text::Key(key),
+            font: FontRole::Body,
+        }
+    }
+
     pub fn card(id: i32, rect: (i32, i32, i32, i32)) -> Self {
         Self {
             id,

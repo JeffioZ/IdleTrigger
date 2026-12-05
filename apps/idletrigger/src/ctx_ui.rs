@@ -98,6 +98,8 @@ pub(crate) const ID_SEPARATOR: usize = 759;
 const ID_OPTIONS_STATUS: usize = 760;
 const ID_TOGGLE: usize = 761;
 const ID_EDITOR_GUIDE: usize = 762;
+const ID_PREVIEW_CARD: usize = 763;
+const WM_CTX_PRESET: u32 = 0x800C;
 const VIEW_LIST: usize = 0;
 const VIEW_EDIT: usize = 1;
 const VIEW_OPTIONS: usize = 2;
@@ -132,6 +134,7 @@ const ON_CARD_STATICS: &[usize] = &[
     ID_LAYOUT_HINT,
     ID_QUOTE_L,
     ID_SEPARATOR_L,
+    ID_EDITOR_GUIDE,
 ];
 
 // ---- geometry (logical px, scaled at creation) ------------------------------
@@ -147,11 +150,10 @@ const COL_B: i32 = IN_X + COL_W + COL_GAP;
 
 const HEADER_Y: i32 = 20;
 const HEADER_H: i32 = 24;
-const LIST_Y: i32 = 184;
-const LIST_H: i32 = 360;
+const LIST_Y: i32 = 132;
+const LIST_H: i32 = 412;
 const ACTIONS_Y: i32 = 136;
 const ACT_H: i32 = 32;
-const ACT_W: i32 = 128;
 const FORM_TITLE_Y: i32 = 142;
 const FORM_Y: i32 = 184;
 
@@ -384,15 +386,54 @@ fn visible(id: usize, show: bool) {
     let control = get_dlg_item(mgr(), id);
     if !control.is_invalid() {
         unsafe {
-            let _ = ShowWindow(control, if show { SW_SHOW } else { SW_HIDE });
+            let currently_visible = (windows::Win32::UI::WindowsAndMessaging::GetWindowLongW(
+                control,
+                windows::Win32::UI::WindowsAndMessaging::GWL_STYLE,
+            ) as u32
+                & WS_VISIBLE.0)
+                != 0;
+            if currently_visible != show {
+                let _ = ShowWindow(control, if show { SW_SHOW } else { SW_HIDE });
+            }
         }
     }
+}
+
+fn refresh_live_preview() {
+    if VIEW.load(Ordering::SeqCst) != VIEW_EDIT {
+        return;
+    }
+    let rule = draft_from_form();
+    let sample = match rule.scope.as_str() {
+        core_ctx::SCOPE_DIR | core_ctx::SCOPE_BACKGROUND => r"C:\Projects\Demo",
+        _ => r"C:\Projects\Demo\notes.txt",
+    };
+    let cmd = if rule.command.trim().is_empty() {
+        crate::t_pub("ctx_preview_empty_cmd")
+    } else {
+        let args = core_ctx::substitute_args(&rule.args, sample);
+        if args.trim().is_empty() {
+            rule.command.trim().to_string()
+        } else {
+            format!("{} {args}", rule.command.trim())
+        }
+    };
+    let line = format!(
+        "{}\r\n{}",
+        crate::t_args("ctx_live_preview_line", &[&cmd]),
+        crate::t_pub("ctx_editor_guide")
+    );
+    set_text(ID_EDITOR_GUIDE, &line);
 }
 
 fn refresh_editor_visibility() {
     let editing = VIEW.load(Ordering::SeqCst) == VIEW_EDIT;
     let advanced = editing && ADVANCED.load(Ordering::SeqCst);
+    visible(ID_PREVIEW_CARD, editing && !advanced);
     visible(ID_EDITOR_GUIDE, editing && !advanced);
+    if editing && !advanced {
+        refresh_live_preview();
+    }
     for id in [
         ID_WORK_L, FIELD_WORK, ID_WORK_B, ID_ICON_L, ID_ICON_E, ID_ICON_B, ID_CONSOLE,
     ] {
@@ -437,7 +478,6 @@ fn apply_view() {
         ID_LIST,
         ID_ADD,
         ID_EDIT,
-        ID_ADD_SEP,
         ID_UP,
         ID_DOWN,
         ID_DELETE,
@@ -446,6 +486,7 @@ fn apply_view() {
     ] {
         visible(id, view == VIEW_LIST);
     }
+    visible(ID_ADD_SEP, false);
     visible(
         ID_EMPTY,
         view == VIEW_LIST && LIST_ROW_COUNT.load(Ordering::SeqCst) == 0,
@@ -516,8 +557,52 @@ fn apply_view() {
 }
 
 fn select_view(view: usize) {
+    if VIEW.load(Ordering::SeqCst) == view {
+        return;
+    }
     crate::choice::close(false);
     crate::tooltips::dismiss_focus_tip(unsafe { GetFocus() });
+    let window = mgr();
+    // Freeze redraws only while the window is actually visible: sending
+    // WM_SETREDRAW(TRUE) to a hidden window can make DefWindowProc set
+    // WS_VISIBLE prematurely.
+    struct RedrawFreeze(HWND);
+    impl Drop for RedrawFreeze {
+        fn drop(&mut self) {
+            if !self.0.is_invalid() {
+                unsafe {
+                    let _ = SendMessageW(
+                        self.0,
+                        windows::Win32::UI::WindowsAndMessaging::WM_SETREDRAW,
+                        Some(WPARAM(1)),
+                        Some(LPARAM(0)),
+                    );
+                    let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
+                        Some(self.0),
+                        None,
+                        None,
+                        windows::Win32::Graphics::Gdi::RDW_ERASE
+                            | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
+                            | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN
+                            | windows::Win32::Graphics::Gdi::RDW_UPDATENOW,
+                    );
+                }
+            }
+        }
+    }
+    let _freeze = if !window.is_invalid() && unsafe { IsWindowVisible(window).as_bool() } {
+        unsafe {
+            let _ = SendMessageW(
+                window,
+                windows::Win32::UI::WindowsAndMessaging::WM_SETREDRAW,
+                Some(WPARAM(0)),
+                Some(LPARAM(0)),
+            );
+        }
+        Some(RedrawFreeze(window))
+    } else {
+        None
+    };
     VIEW.store(view, Ordering::SeqCst);
     refresh_options();
     apply_view();
@@ -528,9 +613,9 @@ fn select_view(view: usize) {
         _ => ID_ADD,
     };
     unsafe {
-        let control = get_dlg_item(mgr(), target);
+        let control = get_dlg_item(window, target);
         let _ = SetFocus(Some(control));
-        crate::viewport::reveal_control(mgr(), control);
+        crate::viewport::reveal_control(window, control);
     }
 }
 
@@ -727,7 +812,13 @@ fn hide() {
 /// parity); idempotent, so every show and size pass may call it freely.
 unsafe fn lower_cards(window: HWND) {
     unsafe {
-        for id in [ID_SURF, ID_FORM, ID_LAYOUT_CARD, ID_COPY_CARD] {
+        for id in [
+            ID_SURF,
+            ID_FORM,
+            ID_PREVIEW_CARD,
+            ID_LAYOUT_CARD,
+            ID_COPY_CARD,
+        ] {
             let card = get_dlg_item(window, id);
             if !card.is_invalid() {
                 let _ = SetWindowPos(
@@ -772,8 +863,8 @@ pub fn refresh_language() {
         (ID_ADD, "ctx_add"),
         (ID_ADD_SEP, "ctx_add_separator"),
         (ID_DELETE, "ctx_delete"),
-        (ID_UP, "ctx_up"),
-        (ID_DOWN, "ctx_down"),
+        (ID_UP, "ctx_up_short"),
+        (ID_DOWN, "ctx_down_short"),
         (ID_SAVE, "ctx_save_rule"),
         (ID_DISCARD, "common_cancel"),
         (ID_MORE, "ctx_tab_options"),
@@ -845,6 +936,7 @@ pub fn refresh_language() {
     crate::tooltips::refresh_all(window);
     refresh_form_buttons();
     refresh_options();
+    sync_add_menu(window);
     apply_view();
 }
 
@@ -895,6 +987,7 @@ pub fn refresh_config_state() {
     refresh_form_buttons();
     refresh_manager_status();
     refresh_options();
+    sync_add_menu(window);
 }
 
 // ---- Window ---------------------------------------------------------------
@@ -1000,13 +1093,10 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
         owner_button(window, ID_REPAIR, "ctx_repair_action", 552, 48, 112, ACT_H);
         owner_button(window, ID_TAB_RULES, "ctx_tab_rules", EDGE, 88, 144, ACT_H);
         owner_button(window, ID_MORE, "ctx_tab_options", 168, 88, 144, ACT_H);
-        for (id, key, x, width) in [
-            (ID_ADD, "ctx_add", EDGE, ACT_W),
-            (ID_EDIT, "ctx_edit", 152, ACT_W),
-            (ID_ADD_SEP, "ctx_add_separator", 288, ACT_W),
-        ] {
-            owner_button(window, id, key, x, ACTIONS_Y, width, ACT_H);
-        }
+        owner_button(window, ID_ADD, "ctx_add", 552, 88, 112, ACT_H);
+        // Kept hidden for backward control-id compatibility; separator creation
+        // now lives inside the `+ New` preset menu.
+        owner_button(window, ID_ADD_SEP, "ctx_add_separator", 552, 88, 112, ACT_H);
         // List card, then the list above it.
         let surf = surface_card(window, ID_SURF, EDGE, LIST_Y, CLIENT_W - 2 * EDGE, LIST_H);
         let list = CreateWindowExW(
@@ -1064,23 +1154,35 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             560,
             CLIENT_W - 2 * EDGE,
         );
+        owner_button(window, ID_EDIT, "ctx_edit", EDGE, FOOTER_Y, 88, 32);
         owner_button(
             window,
             ID_TOGGLE,
             "ctx_disable_rule",
-            EDGE,
+            EDGE + 96,
             FOOTER_Y,
-            112,
+            88,
             32,
         );
-
-        for (id, key, x, width) in [
-            (ID_UP, "ctx_up", 136, 112),
-            (ID_DOWN, "ctx_down", 256, 112),
-            (ID_DELETE, "ctx_delete", 376, 112),
-        ] {
-            owner_button(window, id, key, x, FOOTER_Y, width, 32);
-        }
+        owner_button(window, ID_UP, "ctx_up_short", EDGE + 192, FOOTER_Y, 44, 32);
+        owner_button(
+            window,
+            ID_DOWN,
+            "ctx_down_short",
+            EDGE + 242,
+            FOOTER_Y,
+            44,
+            32,
+        );
+        owner_button(
+            window,
+            ID_DELETE,
+            "ctx_delete",
+            EDGE + 294,
+            FOOTER_Y,
+            88,
+            32,
+        );
 
         owner_button(window, ID_BACK, "ctx_back", EDGE, ACTIONS_Y, 104, ACT_H);
         mk_control(
@@ -1110,39 +1212,10 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
         let field1 = FORM_Y + 12 + LABEL_H + LABEL_GAP;
         form_label(
             window,
-            ID_PROG_L,
-            "ctx_field_program",
-            COL_A,
-            field1 - LABEL_H - LABEL_GAP,
-            COL_W,
-        );
-        form_label(
-            window,
-            ID_ARGS_L,
-            "ctx_field_args",
-            COL_B,
-            field1 - LABEL_H - LABEL_GAP,
-            COL_W,
-        );
-        form_edit(window, ID_PROG_E, COL_A, field1, COL_W - BROWSE_W - 8);
-        owner_button(
-            window,
-            ID_PROG_B,
-            "ctx_field_browse",
-            COL_A + COL_W - BROWSE_W,
-            field1,
-            BROWSE_W,
-            FIELD_H,
-        );
-        form_edit(window, ID_ARGS_E, COL_B, field1, COL_W);
-
-        let field2 = field1 + FIELD_H + SLOT_GAP + LABEL_H + LABEL_GAP;
-        form_label(
-            window,
             ID_TITLE_L,
             "ctx_field_title",
             COL_A,
-            field2 - LABEL_H - LABEL_GAP,
+            field1 - LABEL_H - LABEL_GAP,
             COL_W,
         );
         form_label(
@@ -1150,17 +1223,47 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             ID_SCOPE_L,
             "ctx_field_scope",
             COL_B,
-            field2 - LABEL_H - LABEL_GAP,
+            field1 - LABEL_H - LABEL_GAP,
             COL_W,
         );
-        form_edit(window, ID_TITLE_E, COL_A, field2, COL_W);
+        form_edit(window, ID_TITLE_E, COL_A, field1, COL_W);
         crate::choice::create(
             window,
             ID_SCOPE_C as i32,
-            (COL_B, field2, COL_W, FIELD_H),
+            (COL_B, field1, COL_W, FIELD_H),
             &scope_pairs(),
             body_font(),
         );
+
+        let field2 = field1 + FIELD_H + SLOT_GAP + LABEL_H + LABEL_GAP;
+        form_label(
+            window,
+            ID_PROG_L,
+            "ctx_field_program",
+            COL_A,
+            field2 - LABEL_H - LABEL_GAP,
+            COL_W,
+        );
+        form_label(
+            window,
+            ID_ARGS_L,
+            "ctx_field_args",
+            COL_B,
+            field2 - LABEL_H - LABEL_GAP,
+            COL_W,
+        );
+        form_edit(window, ID_PROG_E, COL_A, field2, COL_W - BROWSE_W - 8);
+        owner_button(
+            window,
+            ID_PROG_B,
+            "ctx_field_browse",
+            COL_A + COL_W - BROWSE_W,
+            field2,
+            BROWSE_W,
+            FIELD_H,
+        );
+        form_edit(window, ID_ARGS_E, COL_B, field2, COL_W);
+        crate::nativeform::cue_banner(get_dlg_item(window, ID_ARGS_E), "ctx_cue_args");
 
         let field3 = field2 + FIELD_H + SLOT_GAP + LABEL_H + LABEL_GAP;
         form_label(
@@ -1180,6 +1283,7 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             COL_W,
         );
         form_edit(window, ID_MATCH_E, COL_A, field3, COL_W);
+        crate::nativeform::cue_banner(get_dlg_item(window, ID_MATCH_E), "ctx_cue_match");
         crate::choice::create(
             window,
             FIELD_SELECTION as i32,
@@ -1246,6 +1350,7 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
         owner_button(window, ID_DISCARD, "common_cancel", 432, FOOTER_Y, 112, 32);
         owner_button(window, ID_SAVE, "ctx_save_rule", 552, FOOTER_Y, 112, 32);
 
+        surface_card(window, ID_PREVIEW_CARD, EDGE, 452, CLIENT_W - 2 * EDGE, 92);
         mk_control(
             window,
             windows::core::w!("STATIC"),
@@ -1253,9 +1358,9 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
             WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | 0x0080),
             ID_EDITOR_GUIDE,
             COL_A,
-            456,
+            464,
             624,
-            64,
+            68,
             label_font(),
         );
 
@@ -1338,8 +1443,25 @@ unsafe fn build_controls(window: HWND, instance: windows::Win32::Foundation::HMO
         }
         form_label(window, ID_OPTIONS_STATUS, "", EDGE, 560, 648);
         owner_button(window, ID_CLOSE, "ctx_close", 552, FOOTER_Y, 112, 32);
+        sync_add_menu(window);
         apply_view();
     }
+}
+
+fn sync_add_menu(window: HWND) {
+    let button = get_dlg_item(window, ID_ADD);
+    if button.is_invalid() {
+        return;
+    }
+    let mut items = vec![
+        ("0".into(), crate::t_pub("ctx_preset_open_with"), false),
+        ("1".into(), crate::t_pub("ctx_preset_terminal"), false),
+    ];
+    if can_append_separator(&crate::runtime::lock(&DISPLAYED)) {
+        items.push(("2".into(), crate::t_pub("ctx_add_separator"), false));
+    }
+    items.push(("3".into(), crate::t_pub("ctx_preset_blank"), false));
+    crate::choice::set_menu_items(button, &items);
 }
 
 unsafe extern "system" fn mgr_proc(
@@ -1357,6 +1479,10 @@ unsafe extern "system" fn mgr_proc(
         move || unsafe {
             let _dpi = crate::dpi::Scope::window(hwnd);
             match msg {
+                WM_CTX_PRESET => {
+                    begin_new_preset(wparam.0);
+                    LRESULT(0)
+                }
                 WM_COMMAND => {
                     let id = wparam.0 & 0xFFFF;
                     let code = wparam.0 >> 16;
@@ -1449,7 +1575,25 @@ unsafe extern "system" fn mgr_proc(
                             LRESULT(0)
                         }
                         ID_ADD if code == BN_CLICKED as usize => {
-                            begin_new_rule();
+                            let button = get_dlg_item(hwnd, ID_ADD);
+                            sync_add_menu(hwnd);
+                            crate::choice::toggle(button, hwnd, ID_ADD as i32);
+                            LRESULT(0)
+                        }
+                        ID_ADD
+                            if code
+                                == windows::Win32::UI::WindowsAndMessaging::CBN_SELCHANGE
+                                    as usize =>
+                        {
+                            let pick = crate::choice::value(get_dlg_item(hwnd, ID_ADD))
+                                .parse::<usize>()
+                                .unwrap_or(3);
+                            let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                                Some(hwnd),
+                                WM_CTX_PRESET,
+                                WPARAM(pick),
+                                LPARAM(0),
+                            );
                             LRESULT(0)
                         }
                         ID_ADD_SEP if code == BN_CLICKED as usize => {
@@ -1555,6 +1699,7 @@ unsafe extern "system" fn mgr_proc(
                         ID_WORK_B if code == BN_CLICKED as usize => {
                             browse_for_folder();
                             refresh_form_buttons();
+                            refresh_live_preview();
                             LRESULT(0)
                         }
                         ID_ENABLED if code == BN_CLICKED as usize => {
@@ -1569,6 +1714,7 @@ unsafe extern "system" fn mgr_proc(
                                 true,
                             );
                             refresh_form_buttons();
+                            refresh_live_preview();
                             LRESULT(0)
                         }
                         ID_CONSOLE if code == BN_CLICKED as usize => {
@@ -1585,6 +1731,7 @@ unsafe extern "system" fn mgr_proc(
                                 true,
                             );
                             refresh_form_buttons();
+                            refresh_live_preview();
                             LRESULT(0)
                         }
                         ID_PROG_B if code == BN_CLICKED as usize => {
@@ -1605,6 +1752,7 @@ unsafe extern "system" fn mgr_proc(
                         }
                         _ if code == EN_CHANGE && FIELD_EDITS.contains(&id) => {
                             refresh_form_buttons();
+                            refresh_live_preview();
                             DefWindowProcW(hwnd, msg, wparam, lparam)
                         }
                         ID_SCOPE_C | FIELD_SELECTION
@@ -1622,6 +1770,7 @@ unsafe extern "system" fn mgr_proc(
                                 set_text(ID_ARGS_E, "%*");
                             }
                             refresh_form_buttons();
+                            refresh_live_preview();
                             LRESULT(0)
                         }
                         ID_SCOPE_C | FIELD_SELECTION if code == BN_CLICKED as usize => {
@@ -1773,6 +1922,7 @@ unsafe extern "system" fn mgr_proc(
                     LRESULT(pair.0.0 as isize)
                 }
                 WM_DESTROY => {
+                    crate::tooltips::unregister_controls(hwnd);
                     MGR_HWND.store(0, Ordering::SeqCst);
                     LIST_HWND.store(0, Ordering::SeqCst);
                     crate::runtime::lock(&DISPLAYED).clear();
@@ -1791,7 +1941,9 @@ unsafe fn draw_item(hwnd: HWND, item: &crate::nativeform::DrawItem) {
         // Card repaints end in one SRCCOPY of the whole card rect: cut the
         // hosted children's rects out of the target DC first so the blit can
         // never paint over their pixels (settings/edit card parity).
-        if [ID_FORM, ID_LAYOUT_CARD, ID_COPY_CARD].contains(&(item.control_id as usize)) {
+        if [ID_FORM, ID_PREVIEW_CARD, ID_LAYOUT_CARD, ID_COPY_CARD]
+            .contains(&(item.control_id as usize))
+        {
             let mut card_rect = RECT::default();
             if GetWindowRect(item.control, &mut card_rect).is_ok() {
                 let mut child = GetWindow(hwnd, GW_CHILD).unwrap_or_default();
@@ -1837,13 +1989,13 @@ unsafe fn draw_item_impl(
     let scale = crate::scale_pub(96);
     let id = item.control_id as usize;
     unsafe {
-        if [ID_SURF, ID_LAYOUT_CARD, ID_COPY_CARD].contains(&id) {
+        if [ID_SURF, ID_PREVIEW_CARD, ID_LAYOUT_CARD, ID_COPY_CARD].contains(&id) {
             crate::paint::draw_surface(
                 dc,
                 bounds,
                 p.window_bg,
                 p.surface,
-                p.border,
+                p.subtle_border,
                 crate::paint::control_radius(),
             );
             if id == ID_SURF {
@@ -1876,7 +2028,7 @@ unsafe fn draw_item_impl(
                 bounds,
                 p.window_bg,
                 p.surface,
-                p.border,
+                p.subtle_border,
                 crate::paint::control_radius(),
             );
             let mut card_rect = RECT::default();
@@ -2012,8 +2164,14 @@ unsafe fn draw_item_impl(
                 crate::paint::draw_focus_frame(dc, bounds, p.focus);
             }
         } else if crate::choice::is_choice(item.control) {
-            let state = crate::nativeform::control_state(item.control, item.state);
-            crate::choice::draw_button(item.control, dc, bounds, state, p.surface);
+            let mut state = crate::nativeform::control_state(item.control, item.state);
+            let background = if id == ID_ADD {
+                state.active = true;
+                p.window_bg
+            } else {
+                p.surface
+            };
+            crate::choice::draw_button(item.control, dc, bounds, state, background);
         } else if matches!(id, ID_PREVIEW | ID_ADVANCED | ID_REPAIR | ID_BACK) {
             let label = text_of(mgr(), id);
             let background = if id == ID_ADVANCED {
@@ -2545,20 +2703,44 @@ fn leave_draft() -> bool {
     }
 }
 
+fn begin_new_preset(preset: usize) {
+    match preset {
+        2 => begin_new_separator(),
+        0 => begin_new_with_rule(core_ctx::CtxRule {
+            title: crate::t_pub("ctx_preset_open_with_title"),
+            scope: core_ctx::SCOPE_FILE.into(),
+            args: "\"%1\"".into(),
+            ..Default::default()
+        }),
+        1 => begin_new_with_rule(core_ctx::CtxRule {
+            title: crate::t_pub("ctx_preset_terminal_title"),
+            scope: core_ctx::SCOPE_BACKGROUND.into(),
+            command: "wt.exe".into(),
+            args: "-d \"%V\"".into(),
+            ..Default::default()
+        }),
+        _ => begin_new_rule(),
+    }
+}
+
 fn begin_new_rule() {
+    begin_new_with_rule(core_ctx::CtxRule {
+        args: "\"%1\"".into(),
+        ..Default::default()
+    });
+}
+
+fn begin_new_with_rule(rule: core_ctx::CtxRule) {
     if !leave_draft() || crate::runtime::lock(&DISPLAYED).len() >= core_ctx::MAX_CTX_RULES {
         return;
     }
     select_index(-1);
-    *crate::runtime::lock(&DRAFT) = Some(core_ctx::CtxRule {
-        args: "\"%1\"".into(),
-        ..Default::default()
-    });
+    *crate::runtime::lock(&DRAFT) = Some(rule);
     ADVANCED.store(false, Ordering::SeqCst);
     load_form();
     select_view(VIEW_EDIT);
     set_valid("");
-    let _ = unsafe { SetFocus(Some(get_dlg_item(mgr(), ID_PROG_E))) };
+    let _ = unsafe { SetFocus(Some(get_dlg_item(mgr(), ID_TITLE_E))) };
 }
 
 fn begin_new_separator() {

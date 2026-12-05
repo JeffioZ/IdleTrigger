@@ -30,6 +30,7 @@ const MGR_NEW: usize = 301;
 const MGR_EDIT: usize = 302;
 const MGR_DELETE: usize = 303;
 const MGR_TOGGLE: usize = 304;
+const MGR_DUPLICATE: usize = 305;
 /// Posted by the New-button flyout commit: opens the editor with the
 /// chosen template outside the popup teardown chain.
 const WM_MGR_TEMPLATE_OPEN: u32 = 0x800B;
@@ -554,11 +555,12 @@ pub fn ensure_created() {
 
         // Button row: MGR_TOGGLE's caption is state-managed (enable/disable
         // wording); the registry covers the static captions.
-        // The row spans the content width exactly (3 x 130 + 230 + 3 x
-        // 8 = 644): no dead strip to the right of the actions.
+        // The row spans the content width exactly (4 x 108 + 180 + 4 x 8 =
+        // 644): no dead strip to the right of the actions.
         for (index, (id, label_key)) in [
             (MGR_NEW, caption_key(MANAGER_TEXTS, MGR_NEW)),
             (MGR_EDIT, caption_key(MANAGER_TEXTS, MGR_EDIT)),
+            (MGR_DUPLICATE, caption_key(MANAGER_TEXTS, MGR_DUPLICATE)),
             (MGR_DELETE, caption_key(MANAGER_TEXTS, MGR_DELETE)),
             (MGR_TOGGLE, "automation_toggle"),
         ]
@@ -566,9 +568,9 @@ pub fn ensure_created() {
         .enumerate()
         {
             let (x, w) = if id == MGR_TOGGLE {
-                (MGR_PAD + 3 * (130 + 8), 230)
+                (MGR_PAD + 4 * (108 + 8), 180)
             } else {
-                (MGR_PAD + index as i32 * (130 + 8), 130)
+                (MGR_PAD + index as i32 * (108 + 8), 108)
             };
             crate::kit::controls::push_button(
                 mgr,
@@ -577,6 +579,7 @@ pub fn ensure_created() {
                 (x, MGR_BUTTONS_Y, w, BUTTON_H),
             );
         }
+        sync_template_menu(get_dlg_item(mgr, MGR_NEW), mgr);
     }
 }
 
@@ -823,7 +826,7 @@ fn mgr_from_list() -> HWND {
 fn update_manager_actions(mgr: HWND, rules: &[auto::Rule], selected: isize) {
     let empty = rules.is_empty();
     let has = !empty && selected >= 0 && (selected as usize) < rules.len();
-    for id in [MGR_EDIT, MGR_DELETE, MGR_TOGGLE] {
+    for id in [MGR_EDIT, MGR_DUPLICATE, MGR_DELETE, MGR_TOGGLE] {
         enable_control(mgr, id, has);
     }
     let toggle_label = if has {
@@ -872,6 +875,77 @@ fn edit_selected() {
             show_editor();
         }
     }
+}
+
+fn duplicate_selected() {
+    let Some(idx) = selected_index() else {
+        return;
+    };
+    let rules = crate::runtime::lock(&MGR_DISPLAYED_RULES);
+    let Some(rule) = rules.get(idx).cloned() else {
+        return;
+    };
+    drop(rules);
+    let mut copy = rule;
+    copy.id.clear();
+    let base_name = crate::automation::display_name(&copy);
+    copy.name = crate::t_args("automation_copy_name", &[&base_name]);
+    let procs = copy.processes.clone();
+    *crate::runtime::lock(&PENDING_DUPLICATE) = Some(copy);
+    begin_edit(-1, procs);
+    show_editor();
+}
+
+pub(crate) fn handle_key(window: HWND, key: usize) -> bool {
+    let mgr = HWND(MGR_HWND.load(Ordering::SeqCst) as *mut _);
+    if window != mgr || window.is_invalid() {
+        return false;
+    }
+    let _dpi = crate::dpi::Scope::window(window);
+    let ed = HWND(EDIT_HWND.load(Ordering::SeqCst) as *mut _);
+    let editing = !ed.is_invalid() && unsafe { IsWindowVisible(ed).as_bool() };
+    let ctrl = unsafe {
+        windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(
+            windows::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL.0 as i32,
+        ) < 0
+    };
+    if editing {
+        if ctrl && key == 0x53 {
+            save_rule(ed);
+            return true;
+        }
+        return false;
+    }
+    if ctrl && key == 0x4E {
+        let button = get_dlg_item(window, MGR_NEW);
+        if !button.is_invalid() {
+            show_template_menu(button, window, MGR_NEW);
+        }
+        return true;
+    }
+    if ctrl && key == 0x44 {
+        duplicate_selected();
+        return true;
+    }
+    let list = HWND(MGR_LIST_HWND.load(Ordering::SeqCst) as *mut _);
+    if unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() } == list {
+        match key {
+            0x71 => {
+                edit_selected();
+                return true;
+            }
+            0x2E => {
+                delete_selected(window);
+                return true;
+            }
+            0x20 => {
+                toggle_selected();
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Go idToggle: flip the selected rule's enabled flag and republish.
@@ -998,6 +1072,7 @@ unsafe extern "system" fn mgr_proc(
                             }
                         }
                         MGR_EDIT if hi == BN_CLICKED => edit_selected(),
+                        MGR_DUPLICATE if hi == BN_CLICKED => duplicate_selected(),
                         MGR_DELETE if hi == BN_CLICKED => delete_selected(hwnd),
                         MGR_TOGGLE if hi == BN_CLICKED => toggle_selected(),
                         MGR_LIST if hi == LBN_DBLCLK => edit_selected(),
@@ -1439,6 +1514,7 @@ const TEMPLATE_KEYS: [&str; 8] = [
 ];
 const TEMPLATE_BLANK: usize = TEMPLATE_KEYS.len() - 1;
 static PENDING_TEMPLATE: Mutex<usize> = Mutex::new(TEMPLATE_BLANK);
+static PENDING_DUPLICATE: Mutex<Option<auto::Rule>> = Mutex::new(None);
 
 pub fn show_template(index: usize) {
     if index >= TEMPLATE_KEYS.len() {
@@ -1450,7 +1526,10 @@ pub fn show_template(index: usize) {
     show_editor();
 }
 
-pub fn show_template_menu(button: HWND, owner: HWND, id: usize) {
+fn sync_template_menu(button: HWND, owner: HWND) {
+    if button.is_invalid() {
+        return;
+    }
     // Common shortcuts first; existing recipes keep stable indices.
     let items: Vec<(String, String, bool)> = [4, 5, 6, 0, 1, 2, 3, TEMPLATE_BLANK]
         .into_iter()
@@ -1459,7 +1538,10 @@ pub fn show_template_menu(button: HWND, owner: HWND, id: usize) {
     crate::choice::set_menu_items(button, &items);
     crate::choice::set_prefer_above(button, true);
     crate::choice::set_centered(button, owner == crate::hwnd(&crate::PANEL));
-    crate::choice::select_index(button, -1);
+}
+
+pub fn show_template_menu(button: HWND, owner: HWND, id: usize) {
+    sync_template_menu(button, owner);
     crate::choice::toggle(button, owner, id as i32);
 }
 
@@ -1493,6 +1575,7 @@ fn set_list_view_visible(visible: bool) {
             MGR_NEXT,
             MGR_NEW,
             MGR_EDIT,
+            MGR_DUPLICATE,
             MGR_DELETE,
             MGR_TOGGLE,
         ] {
@@ -1923,6 +2006,9 @@ fn populate_editor() {
             None
         };
         let rule = rule.unwrap_or_else(|| {
+            if let Some(copy) = crate::runtime::lock(&PENDING_DUPLICATE).take() {
+                return copy;
+            }
             let template = std::mem::replace(
                 &mut *crate::runtime::lock(&PENDING_TEMPLATE),
                 TEMPLATE_BLANK,
@@ -1966,13 +2052,10 @@ fn populate_editor() {
             .iter()
             .find(|i| i.index as i32 == idx || (!i.rule_id.is_empty() && i.rule_id == rule.id));
         EDIT_ERROR.store(issue.is_some(), Ordering::SeqCst);
-        set_editor_status(
-            ed,
-            &match &issue {
-                Some(i) => crate::t_args("automation_rule_issue", &[&i.message]),
-                None => t_pub("automation_runtime_note"),
-            },
-        );
+        EDIT_INVALID_FIELD.store(0, Ordering::SeqCst);
+        if let Some(i) = &issue {
+            set_editor_status(ed, &crate::t_args("automation_rule_issue", &[&i.message]));
+        }
 
         // Day checkboxes reflect rule.days; keepScreen reflects the draft.
         let day_ids = [
@@ -2000,6 +2083,9 @@ fn populate_editor() {
 
         update_proc_summary();
         layout_editor();
+        if issue.is_none() {
+            refresh_editor_preview(ed);
+        }
     }
 }
 
@@ -2075,10 +2161,40 @@ fn set_editor_status(ed: HWND, message: &str) {
     crate::nativeform::set_form_tool_text(ed, get_dlg_item(ed, ED_VALIDATION), message);
 }
 
+static EDIT_INVALID_FIELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn invalidate_editor_cards(ed: HWND) {
+    for card_id in [ED_CARD_BASIC, ED_CARD_TRIGGER, ED_CARD_OPTIONS] {
+        let card = get_dlg_item(ed, card_id);
+        if !card.is_invalid() {
+            unsafe {
+                let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(card), None, false);
+            }
+        }
+    }
+}
+
+fn refresh_editor_preview(ed: HWND) {
+    if EDIT_ERROR.load(Ordering::SeqCst) {
+        return;
+    }
+    if let Some(orig) = edit_orig() {
+        let draft = read_draft(ed, &orig);
+        let summary = rule_summary(&draft);
+        if !summary.is_empty() {
+            set_editor_status(ed, &crate::t_args("automation_preview_line", &[&summary]));
+            return;
+        }
+    }
+    set_editor_status(ed, &t_pub("automation_runtime_note"));
+}
+
 /// Go setEditorError: show the message in the validation row and focus the field.
 fn set_editor_error(ed: HWND, id: usize, message: &str) {
     EDIT_ERROR.store(true, Ordering::SeqCst);
+    EDIT_INVALID_FIELD.store(id, Ordering::SeqCst);
     set_editor_status(ed, message);
+    invalidate_editor_cards(ed);
     let control = get_dlg_item(ed, id);
     if !control.is_invalid() {
         unsafe {
@@ -2089,11 +2205,12 @@ fn set_editor_error(ed: HWND, id: usize, message: &str) {
 }
 
 pub(crate) fn clear_editor_error(ed: HWND) {
-    if !EDIT_ERROR.load(Ordering::SeqCst) {
-        return;
+    let had_error = EDIT_ERROR.swap(false, Ordering::SeqCst);
+    let had_invalid = EDIT_INVALID_FIELD.swap(0, Ordering::SeqCst) != 0;
+    if had_error || had_invalid {
+        invalidate_editor_cards(ed);
     }
-    EDIT_ERROR.store(false, Ordering::SeqCst);
-    set_editor_status(ed, &t_pub("automation_runtime_note"));
+    refresh_editor_preview(ed);
 }
 
 /// Go saveEditor: validate, default the name, persist, close on success.
@@ -2243,9 +2360,7 @@ pub fn layout_editor() {
         place(ED_NAME_LBL, ED_PAD, y, content_w, ED_LABEL_H);
         y += ED_LABEL_H + ED_LABEL_GAP;
         place(ED_NAME, ED_PAD, y, content_w, ED_FIELD_H);
-        y += ED_FIELD_H + ED_LABEL_GAP;
-        place(ED_NAME_HINT, ED_PAD, y, content_w, ED_LABEL_H);
-        y += ED_LABEL_H + ED_CONTENT_GAP;
+        y += ED_FIELD_H + ED_CONTENT_GAP;
         label_row2(&mut place, ED_ACTION_LBL, ED_TRIGGER_LBL, y);
         y += ED_LABEL_H + ED_LABEL_GAP;
         place(ED_ACTION, ED_PAD, y, column_w, ED_FIELD_H);
@@ -2835,6 +2950,7 @@ unsafe extern "system" fn ed_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     // editor state so a recreated window cannot inherit stale
                     // checkbox marks on reused control ids.
                     EDIT_ERROR.store(false, Ordering::SeqCst);
+                    EDIT_INVALID_FIELD.store(0, Ordering::SeqCst);
                     *crate::runtime::lock(&EDIT_CHECKS) = None;
                     end_edit();
                     let _ = windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow(
@@ -2977,9 +3093,11 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
                         let well = crate::nativeform::field_well_rect(&local, &control);
                         let hole = control;
                         if well.right > well.left && well.bottom > well.top {
+                            let child_id = GetWindowLongPtrW(child, GWL_ID) as usize;
                             let state = crate::paint::ControlState {
                                 focused: GetFocus() == child,
                                 disabled: !IsWindowEnabled(child).as_bool(),
+                                invalid: EDIT_INVALID_FIELD.load(Ordering::SeqCst) == child_id,
                                 ..Default::default()
                             };
                             crate::paint::draw_field(
@@ -3401,6 +3519,7 @@ pub(crate) fn refresh_tooltips() {
                 (MGR_MASTER, "tip_automation_master"),
                 (MGR_NEW, "tip_automation_new"),
                 (MGR_EDIT, "tip_automation_edit"),
+                (MGR_DUPLICATE, "tip_automation_duplicate"),
                 (MGR_TOGGLE, "tip_automation_toggle"),
                 (MGR_DELETE, "tip_automation_delete"),
             ][..],
@@ -3606,6 +3725,7 @@ const MANAGER_TEXTS: &[(usize, &str)] = &[
     (MGR_EMPTY_BODY, "automation_empty_body"),
     (MGR_NEW, "automation_new"),
     (MGR_EDIT, "automation_edit"),
+    (MGR_DUPLICATE, "automation_duplicate"),
     (MGR_DELETE, "automation_delete"),
 ];
 
@@ -3661,6 +3781,7 @@ pub fn refresh_language() {
             set_text(get_dlg_item(mgr, id), &t_pub(key));
         }
         set_text(get_dlg_item(mgr, MGR_MASTER), &t_pub("automation_master"));
+        sync_template_menu(get_dlg_item(mgr, MGR_NEW), mgr);
         refresh_list();
     }
     let ed = HWND(EDIT_HWND.load(Ordering::SeqCst) as *mut _);
@@ -3705,6 +3826,7 @@ pub fn refresh_language() {
         choice_select(ed, ED_BLOCKED, &blocked);
         update_proc_summary();
         layout_editor();
+        refresh_editor_preview(ed);
     }
     crate::automation_picker::refresh_language();
 }

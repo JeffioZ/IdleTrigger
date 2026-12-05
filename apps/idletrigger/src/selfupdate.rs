@@ -167,13 +167,24 @@ pub(crate) fn take_feedback() -> Option<String> {
 /// instead of leaving the user to click a caption that merely changed.
 /// Consumed exactly once — including by an in-flight auto check the click
 /// landed on.
+/// An explicit manual check offer (may be a prerelease) queued for the UI
+/// thread's one-click confirmation dialog. Keeping prereleases here instead of
+/// `KNOWN_UPDATE`/`PHASE` guarantees that cancelling a manual prerelease
+/// prompt never leaks a prerelease into the passive panel update bar.
+#[derive(Clone)]
+pub(crate) struct UpdateOffer {
+    pub(crate) version: String,
+    pub(crate) prerelease: bool,
+    channel: &'static Channel,
+}
+
 static PROMPT_AFTER_CHECK: AtomicBool = AtomicBool::new(false);
-static UPDATE_PROMPT_PENDING: AtomicBool = AtomicBool::new(false);
+static MANUAL_OFFER: Mutex<Option<UpdateOffer>> = Mutex::new(None);
 
 /// Queued request for the UI thread to open the one-click update confirm
 /// (the same dialog the panel's update link opens).
-pub(crate) fn take_update_prompt() -> bool {
-    UPDATE_PROMPT_PENDING.swap(false, Ordering::SeqCst)
+pub(crate) fn take_update_prompt() -> Option<UpdateOffer> {
+    lock(&MANUAL_OFFER).take()
 }
 
 /// The update link's click payload: the target version (release notes live
@@ -277,6 +288,16 @@ fn spawn_check(manual: bool) {
 /// round is mid-flight waits that round out (see `apply_flow`) instead of
 /// vanishing. Failures surface via `take_error`.
 pub(crate) fn begin_update(version: String) {
+    begin_update_inner(version, None);
+}
+
+/// Starts an update directly from an explicit manual-check offer (which may be
+/// a prerelease not published into the passive panel `PHASE`).
+pub(crate) fn begin_update_offer(offer: UpdateOffer) {
+    begin_update_inner(offer.version, Some(offer.channel));
+}
+
+fn begin_update_inner(version: String, explicit_channel: Option<&'static Channel>) {
     // Use the version displayed in the confirmation, not a possibly newer
     // offer published while its modal message loop was running.
     if APPLY_REQUESTED.swap(true, Ordering::SeqCst) {
@@ -284,7 +305,7 @@ pub(crate) fn begin_update(version: String) {
     }
     // This confirmation already answers any explicit check still finishing.
     PROMPT_AFTER_CHECK.store(false, Ordering::SeqCst);
-    UPDATE_PROMPT_PENDING.store(false, Ordering::SeqCst);
+    *lock(&MANUAL_OFFER) = None;
     let spawned = std::thread::Builder::new()
         .name("self-update-apply".into())
         .spawn(move || {
@@ -295,7 +316,7 @@ pub(crate) fn begin_update(version: String) {
                     preview_apply(version);
                     return;
                 }
-                restarting = apply_flow(version);
+                restarting = apply_flow(version, explicit_channel);
             });
             if panicked {
                 *lock(&PHASE) = fallback_phase();
@@ -358,34 +379,58 @@ fn run_check(manual: bool) {
 
     *lock(&PHASE) = Phase::Checking;
     notify_ui(true);
-    let mut result = Err(crate::t_pub("update_err_interrupted"));
+    let mut result: Result<(Option<String>, &'static Channel), String> =
+        Err(crate::t_pub("update_err_interrupted"));
     // Keep BUSY owned while recovering, so a panic cannot strand Checking
     // or reset a newer round started by another click.
-    crate::runtime::catch_and_log("self-update-check", || result = fetch_latest());
-    // Outcome-tiered cooldown: "no update" answers cache for hours, a known
-    // update keeps the short cadence, failures back off. Manual checks
-    // ignore the cooldown either way.
-    let cooldown = match &result {
-        Ok(latest) if offer_phase(latest.clone()) == Phase::Idle => UP_TO_DATE_CACHE,
-        Ok(_) => CHECK_COOLDOWN,
-        Err(_) => FAILURE_BACKOFF,
-    };
+    // Auto checks only consider stable releases; manual checks also see
+    // prereleases (e.g. `-preview.N`, `-beta.N`).
+    crate::runtime::catch_and_log("self-update-check", || result = fetch_latest(manual));
+    let mut cooldown: Option<Duration> = None;
     match result {
-        Ok(latest) => {
+        Ok((Some(version), channel)) if is_prerelease_tag(&version) => {
+            // Manual check hit a prerelease: never pollute KNOWN_UPDATE or the
+            // passive panel bar, and do not extend auto-check's up-to-date
+            // cache so a subsequent stable release is still discovered promptly.
+            *lock(&PHASE) = fallback_phase();
+            let explicit_answer = PROMPT_AFTER_CHECK.swap(false, Ordering::SeqCst);
+            if manual || explicit_answer {
+                *lock(&MANUAL_OFFER) = Some(UpdateOffer {
+                    version,
+                    prerelease: true,
+                    channel,
+                });
+            }
+        }
+        Ok((latest, channel)) => {
+            *lock(&SOURCE_CHANNEL) = channel;
             *lock(&KNOWN_UPDATE) = latest.clone();
             let next = offer_phase(latest);
-            let available = matches!(next, Phase::Available(_) | Phase::Ready(_));
+            cooldown = Some(if next == Phase::Idle {
+                UP_TO_DATE_CACHE
+            } else {
+                CHECK_COOLDOWN
+            });
+            let available_version = match &next {
+                Phase::Available(v) | Phase::Ready(v) => Some(v.clone()),
+                _ => None,
+            };
             *lock(&PHASE) = next;
             let explicit_answer = PROMPT_AFTER_CHECK.swap(false, Ordering::SeqCst);
-            if available {
+            if let Some(version) = available_version {
                 if explicit_answer {
-                    UPDATE_PROMPT_PENDING.store(true, Ordering::SeqCst);
+                    *lock(&MANUAL_OFFER) = Some(UpdateOffer {
+                        version,
+                        prerelease: false,
+                        channel,
+                    });
                 }
             } else if manual || explicit_answer {
                 *lock(&FEEDBACK) = Some(crate::t_args("update_up_to_date", &[crate::APP_VERSION]));
             }
         }
         Err(error) => {
+            cooldown = Some(FAILURE_BACKOFF);
             crate::log_line(&format!("self-update: check failed: {error}"));
             *lock(&PHASE) = fallback_phase();
             let explicit_answer = PROMPT_AFTER_CHECK.swap(false, Ordering::SeqCst);
@@ -399,7 +444,9 @@ fn run_check(manual: bool) {
             }
         }
     }
-    stamp_cooldown(cooldown);
+    if let Some(duration) = cooldown {
+        stamp_cooldown(duration);
+    }
     notify_ui(true);
 }
 
@@ -421,7 +468,7 @@ fn acquire_busy_for_apply() -> bool {
 /// lands while a check round is still mid-flight waits for that round; if it
 /// withdraws the offer while we waited, the apply exits without touching
 /// anything.
-fn apply_flow(version: String) -> bool {
+fn apply_flow(version: String, explicit_channel: Option<&'static Channel>) -> bool {
     if !acquire_busy_for_apply() {
         crate::log_line("self-update: the busy gate never freed; the confirmed update was dropped");
         report_error(crate::t_pub("update_err_busy"));
@@ -429,30 +476,39 @@ fn apply_flow(version: String) -> bool {
     }
     let _reset = BusyGuard;
 
-    // The offer may have been withdrawn by the round we waited out; the
-    // confirm only counts while the phase still presents this version.
-    match &*lock(&PHASE) {
-        Phase::Available(offered) | Phase::Ready(offered) if offered == &version => {}
-        _ => {
-            crate::log_line(&format!(
-                "self-update: {version} is no longer offered; the confirmed apply was skipped"
-            ));
+    // Panel-link confirms rely on PHASE still presenting this version (a
+    // waiting check round may have withdrawn it). Explicit manual-offer
+    // confirms carry their own validated (version, channel) directly.
+    let channel = if let Some(channel) = explicit_channel {
+        if !is_newer_semver(&version) {
             report_error(crate::t_pub("update_err_version_mismatch"));
             return false;
         }
-    }
+        channel
+    } else {
+        match &*lock(&PHASE) {
+            Phase::Available(offered) | Phase::Ready(offered) if offered == &version => {}
+            _ => {
+                crate::log_line(&format!(
+                    "self-update: {version} is no longer offered; the confirmed apply was skipped"
+                ));
+                report_error(crate::t_pub("update_err_version_mismatch"));
+                return false;
+            }
+        }
+        // Copy the &'static reference out first: holding the guard across
+        // fetch_release_meta would keep the lock over network round trips.
+        *lock(&SOURCE_CHANNEL)
+    };
 
     let outcome = (|| -> Result<(), String> {
-        if lock(&PHASE).clone() != Phase::Ready(version.clone()) {
+        let already_ready = verified_ready().is_some_and(|(ready_ver, _)| ready_ver == version);
+        if !already_ready {
             *lock(&PHASE) = Phase::Downloading {
                 version: version.clone(),
                 percent: 0,
             };
             notify_ui(true);
-            // Copy the &'static reference out first: holding the guard
-            // across fetch_release_meta would keep the lock over network
-            // round trips.
-            let channel = *lock(&SOURCE_CHANNEL);
             let meta = fetch_release_meta(&version, channel)?;
             download_staged(&meta, &version)?;
         }
@@ -541,17 +597,18 @@ fn stamp_cooldown(duration: Duration) {
     *lock(&COOLDOWN_UNTIL) = Some(Instant::now() + duration);
 }
 
-fn is_newer_stable(version: &str) -> bool {
+fn is_newer_semver(version: &str) -> bool {
     parse_semver(version.trim_start_matches('v')).is_some()
-        && !is_prerelease_tag(version)
         && compare_versions(version, crate::APP_VERSION) == std::cmp::Ordering::Greater
 }
 
 /// A staged update must still be newer than the running build. A manually
 /// upgraded EXE must not offer a leftover older package as an update.
+/// Staged packages only exist after an explicit user confirmation, so valid
+/// newer prereleases are accepted here too.
 fn verified_ready() -> Option<(String, String)> {
     let (version, sha256) = ready_state()?;
-    if !is_newer_stable(&version) || verify_staged(&staged_path(), &sha256).is_err() {
+    if !is_newer_semver(&version) || verify_staged(&staged_path(), &sha256).is_err() {
         return None;
     }
     Some((version, sha256))
@@ -731,12 +788,14 @@ fn parse_api_asset(
     let expected_tag = format!("v{expected_version}");
     let matches_str =
         |value: Option<&Json>, expected: &str| value.and_then(Json::as_str) == Some(expected);
+    let api_prerelease = json
+        .get("prerelease")
+        .and_then(Json::as_bool)
+        .unwrap_or(true);
+    let prerelease_allowed = is_prerelease_tag(expected_version);
     if !matches_str(json.get("tag_name"), &expected_tag)
         || json.get("draft").and_then(Json::as_bool).unwrap_or(true)
-        || json
-            .get("prerelease")
-            .and_then(Json::as_bool)
-            .unwrap_or(true)
+        || (api_prerelease && !prerelease_allowed)
     {
         return Err(crate::t_pub("update_err_version_mismatch"));
     }
@@ -885,14 +944,21 @@ fn is_prerelease_tag(tag: &str) -> bool {
     main.contains('-')
 }
 
-/// Highest stable version in the feed. Publishing a maintenance release for
-/// an older branch later must not hide a newer stable release. Ignore
-/// prereleases and non-version tags before comparing candidates.
-fn latest_stable_tag(tags: &[String]) -> Option<String> {
+/// Highest version in the feed. Publishing a maintenance release for an older
+/// branch later must not hide a newer release. Auto checks filter out
+/// prereleases; manual checks include prereleases and let SemVer 2.0 decide.
+fn latest_tag(tags: &[String], include_prerelease: bool) -> Option<String> {
     tags.iter()
         .map(|tag| tag.trim_start_matches('v').to_string())
-        .filter(|tag| !is_prerelease_tag(tag) && parse_semver(tag).is_some())
+        .filter(|tag| {
+            parse_semver(tag).is_some() && (include_prerelease || !is_prerelease_tag(tag))
+        })
         .max_by(|a, b| compare_versions(a, b))
+}
+
+#[cfg(test)]
+fn latest_stable_tag(tags: &[String]) -> Option<String> {
+    latest_tag(tags, false)
 }
 
 /// Parses the tag list from a GitHub releases.atom page (newest first). Tags
@@ -933,11 +999,11 @@ fn parse_releases_atom(xml: &str) -> Vec<String> {
 /// `Ok(None)` when current, errors for feed/transport problems. An unusable
 /// feed (transport error, non-200, or no stable tags at all) counts as a
 /// failure so channel fallback stays possible.
-fn discover(channel: &Channel) -> Result<Option<String>, String> {
+fn discover(channel: &Channel, include_prerelease: bool) -> Result<Option<String>, String> {
     let url = format!("https://github.com/{}/releases.atom", channel.repo);
     let text = http_get_text(&url, 256 * 1024)?;
     let tags = parse_releases_atom(&text);
-    let Some(latest) = latest_stable_tag(&tags) else {
+    let Some(latest) = latest_tag(&tags, include_prerelease) else {
         return Err(crate::t_pub("update_err_no_stable"));
     };
     let update_available =
@@ -960,23 +1026,20 @@ fn resolve_channel_result(
     }
 }
 
-fn fetch_latest() -> Result<Option<String>, String> {
-    match discover(&PRIMARY) {
-        Ok(latest) => {
-            *lock(&SOURCE_CHANNEL) = &PRIMARY;
-            Ok(latest)
-        }
+fn fetch_latest(include_prerelease: bool) -> Result<(Option<String>, &'static Channel), String> {
+    match discover(&PRIMARY, include_prerelease) {
+        Ok(latest) => Ok((latest, &PRIMARY)),
         Err(primary_error) => {
             // Only a failed primary pays for the second request; a healthy
             // primary answers alone.
-            let result = resolve_channel_result(Err(primary_error), discover(&LEGACY));
+            let result =
+                resolve_channel_result(Err(primary_error), discover(&LEGACY, include_prerelease));
             if result.is_ok() {
-                *lock(&SOURCE_CHANNEL) = &LEGACY;
                 crate::log_line(
                     "self-update: primary channel unavailable; answered from the legacy feed",
                 );
             }
-            result
+            result.map(|latest| (latest, &LEGACY))
         }
     }
 }
@@ -1105,7 +1168,7 @@ fn apply_ready_update(expected_version: &str) -> Result<(), String> {
     let Some((version, sha256)) = ready_state() else {
         return Err(crate::t_pub("update_err_no_ready"));
     };
-    if version != expected_version || !is_newer_stable(&version) {
+    if version != expected_version || !is_newer_semver(&version) {
         return Err(crate::t_pub("update_err_version_mismatch"));
     }
     let dir = update_dir();
@@ -1956,5 +2019,53 @@ mod tests {
         assert!(script.contains(r"C:\Alex’’s Tools\it''s\IdleTrigger.exe"));
         assert!(script.contains("WaitForExit(30000)"));
         assert!(script.contains("-ErrorAction SilentlyContinue"));
+    }
+
+    #[test]
+    fn manual_discovery_includes_prereleases_while_auto_stays_stable() {
+        let tags: Vec<String> = ["v2.8.0", "v2.9.0-preview.1", "v2.9.0-preview.2"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(latest_tag(&tags, false).as_deref(), Some("2.8.0"));
+        assert_eq!(latest_tag(&tags, true).as_deref(), Some("2.9.0-preview.2"));
+
+        // Once the matching stable ships, it outranks its previews in both modes.
+        let with_stable: Vec<String> = ["v2.8.0", "v2.9.0-preview.2", "v2.9.0"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert_eq!(latest_tag(&with_stable, false).as_deref(), Some("2.9.0"));
+        assert_eq!(latest_tag(&with_stable, true).as_deref(), Some("2.9.0"));
+    }
+
+    #[test]
+    fn api_asset_allows_prerelease_only_for_prerelease_target() {
+        let digest = "a".repeat(64);
+        let payload = |tag: &str, pre: bool| -> Json {
+            serde_json::json!({
+                "tag_name": format!("v{tag}"),
+                "draft": false,
+                "prerelease": pre,
+                "assets": [{
+                    "name": PRIMARY.asset,
+                    "state": "uploaded",
+                    "browser_download_url": format!(
+                        "https://github.com/{}/releases/download/v{tag}/{}",
+                        PRIMARY.repo, PRIMARY.asset
+                    ),
+                    "digest": format!("sha256:{digest}"),
+                }]
+            })
+        };
+        assert!(
+            parse_api_asset(
+                &payload("2.9.0-preview.1", true),
+                "2.9.0-preview.1",
+                &PRIMARY
+            )
+            .is_ok()
+        );
+        assert!(parse_api_asset(&payload("2.9.0", true), "2.9.0", &PRIMARY).is_err());
     }
 }

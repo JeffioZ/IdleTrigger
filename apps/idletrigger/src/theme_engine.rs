@@ -494,13 +494,25 @@ fn apply_windows_theme(dark: bool) -> Result<(), String> {
                 }
             },
         );
-        if result.is_ok() && !dark {
-            // Light mode washes the taskbar accent away; forcing the stored
-            // ColorPrevalence off keeps the Personalization state in sync
-            // (Auto Dark Mode's SystemSwitch does the same). Best effort:
-            // a failure never rolls back the theme switch itself.
-            if let Err(error) = disable_taskbar_accent_in_light(hkey) {
-                crate::log_line(&format!("disable taskbar accent in light failed: {error}"));
+        if result.is_ok() {
+            if !dark {
+                // Light mode washes the taskbar accent away; forcing the stored
+                // ColorPrevalence off keeps the Personalization state in sync
+                // (Auto Dark Mode's SystemSwitch does the same). Remember when
+                // we cleared it so switching back to dark restores the user's
+                // taskbar accent. Best effort: a failure never rolls back the
+                // theme switch itself.
+                match disable_taskbar_accent_in_light(hkey) {
+                    Ok(true) => RESTORE_TASKBAR_ACCENT.store(true, Ordering::SeqCst),
+                    Ok(false) => {}
+                    Err(error) => {
+                        crate::log_line(&format!("disable taskbar accent in light failed: {error}"))
+                    }
+                }
+            } else if RESTORE_TASKBAR_ACCENT.swap(false, Ordering::SeqCst)
+                && let Err(error) = restore_taskbar_accent_in_dark(hkey)
+            {
+                crate::log_line(&format!("restore taskbar accent in dark failed: {error}"));
             }
         }
         let _ = RegCloseKey(hkey);
@@ -508,9 +520,23 @@ fn apply_windows_theme(dark: bool) -> Result<(), String> {
     }
 }
 
-/// Clears `ColorPrevalence == 1` (accent color on Start/taskbar); any other
-/// value, including a missing one, stays untouched.
-fn disable_taskbar_accent_in_light(hkey: HKEY) -> Result<(), String> {
+static RESTORE_TASKBAR_ACCENT: AtomicBool = AtomicBool::new(false);
+static SHELL_WAIT_LOGGED: AtomicBool = AtomicBool::new(false);
+
+fn shell_tray_ready() -> bool {
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::FindWindowW(
+            windows::core::w!("Shell_TrayWnd"),
+            PCWSTR::null(),
+        )
+        .is_ok_and(|hwnd| !hwnd.is_invalid())
+    }
+}
+
+/// Clears `ColorPrevalence == 1` (accent color on Start/taskbar) and reports
+/// whether it was active; any other value, including a missing one, stays
+/// untouched.
+fn disable_taskbar_accent_in_light(hkey: HKEY) -> Result<bool, String> {
     unsafe {
         let name = wide("ColorPrevalence");
         let mut value = 0u32;
@@ -525,7 +551,7 @@ fn disable_taskbar_accent_in_light(hkey: HKEY) -> Result<(), String> {
             Some(&mut size),
         );
         if status != ERROR_SUCCESS || kind != REG_DWORD || size != 4 || value != 1 {
-            return Ok(());
+            return Ok(false);
         }
         let status = RegSetValueExW(
             hkey,
@@ -535,9 +561,29 @@ fn disable_taskbar_accent_in_light(hkey: HKEY) -> Result<(), String> {
             Some(&0u32.to_le_bytes()),
         );
         if status == ERROR_SUCCESS {
-            Ok(())
+            Ok(true)
         } else {
             Err(format!("write Personalize ColorPrevalence: {}", status.0))
+        }
+    }
+}
+
+/// Restores `ColorPrevalence = 1` when returning to dark mode after
+/// `disable_taskbar_accent_in_light` cleared it for light mode.
+fn restore_taskbar_accent_in_dark(hkey: HKEY) -> Result<(), String> {
+    unsafe {
+        let name = wide("ColorPrevalence");
+        let status = RegSetValueExW(
+            hkey,
+            PCWSTR(name.as_ptr()),
+            None,
+            REG_DWORD,
+            Some(&1u32.to_le_bytes()),
+        );
+        if status == ERROR_SUCCESS {
+            Ok(())
+        } else {
+            Err(format!("restore Personalize ColorPrevalence: {}", status.0))
         }
     }
 }
@@ -643,6 +689,15 @@ fn tick() {
         GPU_PAUSE_LOGGED.store(false, Ordering::SeqCst);
         return;
     }
+    // Cold-boot guard (ADM #1227): switching before Explorer's taskbar shell
+    // exists on Windows 11 24H2+ can leave taskbar and apps in mixed colors.
+    if !shell_tray_ready() {
+        if !SHELL_WAIT_LOGGED.swap(true, Ordering::SeqCst) {
+            crate::log_line("theme engine: waiting for Shell_TrayWnd before switching");
+        }
+        return;
+    }
+    SHELL_WAIT_LOGGED.store(false, Ordering::SeqCst);
     // Fullscreen / presentation pause, then windowed GPU activity (Go
     // DetectThemeSwitchPause: 4 levels, GPU is the windowed-game check).
     // One config read feeds both probes; both must never run twice per tick.

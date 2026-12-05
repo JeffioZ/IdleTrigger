@@ -213,6 +213,24 @@ pub fn bg_brush() -> HBRUSH {
     cached_brush(bg_color())
 }
 
+/// Brush for elevated popup cards (countdown warnings, flyouts).
+pub fn elevated_brush() -> HBRUSH {
+    cached_brush(palette().elevated)
+}
+
+/// Applies Windows 11 rounded corners to a borderless popup card (no-op on Win10).
+pub fn apply_popup_chrome(hwnd: HWND) {
+    unsafe {
+        let round: u32 = 2; // DWMWCP_ROUND
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(33),
+            &round as *const u32 as *const core::ffi::c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+}
+
 fn cached_brush(color: u32) -> HBRUSH {
     static CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u32, isize>>> =
         std::sync::LazyLock::new(Default::default);

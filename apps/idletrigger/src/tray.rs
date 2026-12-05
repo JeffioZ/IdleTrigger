@@ -247,7 +247,9 @@ fn build_menu() -> Option<HMENU> {
 /// anchor like a notification-area menu. TPM_RETURNCMD carries the choice.
 fn theme_prep_and_track(menu: HMENU, owner: HWND, x: i32, y: i32) {
     unsafe {
-        crate::theme::prepare_popup_menu(owner, crate::theme::is_dark());
+        if crate::theme_contrast::palette().is_none() {
+            crate::theme::prepare_popup_menu(owner, crate::theme::is_dark());
+        }
         // Foreground first so the menu dismisses on any click outside.
         let _ = SetForegroundWindow(owner);
         let choice = TrackPopupMenu(
@@ -265,7 +267,7 @@ fn theme_prep_and_track(menu: HMENU, owner: HWND, x: i32, y: i32) {
         let _ = PostMessageW(Some(owner), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu);
         match choice as usize {
-            CMD_OPEN_PANEL => crate::toggle_panel(),
+            CMD_OPEN_PANEL => crate::show_panel(),
             CMD_CHECK_UPDATE => crate::tray_check_update(),
             CMD_EXIT => PostQuitMessage(0),
             _ => {}
