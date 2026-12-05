@@ -697,12 +697,16 @@ fn tick() {
             .wait_timeout_while(pending, Duration::from_millis(1200), |pending| !*pending);
     }
     let operation = crate::runtime::lock(&THEME_OPERATION);
+    let mut ran_recovery = false;
     if prepared.current() && crate::cfg_map(|c| c.theme_switch_enabled) {
         let _baseline = RepairBaseline::begin();
         crate::display_recovery::finish(prepared, !matches_target);
+        ran_recovery = true;
     }
     drop(operation);
-    crate::theme_repair::notify_theme_changed();
+    if !crate::EXITING.load(Ordering::SeqCst) && (!matches_target || ran_recovery) {
+        crate::theme_repair::notify_theme_changed();
+    }
 }
 
 /// Spawns the theme scheduler thread (1-minute cadence is enough).

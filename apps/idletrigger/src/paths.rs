@@ -284,6 +284,7 @@ fn relocate(dir: &Path, exe_dir: &Path, notes: &mut Vec<String>) -> bool {
         Superseded { identical: bool },
     }
     let mut deferred_removals: Vec<(PathBuf, String, RemovalKind)> = Vec::new();
+    let mut newly_copied: Vec<PathBuf> = Vec::new();
     for entry in entries.flatten() {
         if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
             continue;
@@ -339,6 +340,7 @@ fn relocate(dir: &Path, exe_dir: &Path, notes: &mut Vec<String>) -> bool {
                 critical_ready = false;
             }
         } else {
+            newly_copied.push(dst.clone());
             deferred_removals.push((src, name, RemovalKind::Moved));
         }
         if critical && !dst.is_file() {
@@ -346,7 +348,9 @@ fn relocate(dir: &Path, exe_dir: &Path, notes: &mut Vec<String>) -> bool {
         }
     }
     // Phase 2: remove legacy sources only when every critical file is safely
-    // in place at the destination.
+    // in place at the destination; otherwise roll back newly created
+    // destination copies so a fallback session cannot split-brain or let the
+    // next launch's AppData-wins rule discard edits made during the fallback.
     if critical_ready {
         for (src, name, kind) in deferred_removals {
             match (std::fs::remove_file(&src), kind) {
@@ -361,6 +365,10 @@ fn relocate(dir: &Path, exe_dir: &Path, notes: &mut Vec<String>) -> bool {
                 )),
                 (Ok(()), _) => {}
             }
+        }
+    } else {
+        for dst in newly_copied {
+            let _ = std::fs::remove_file(&dst);
         }
     }
     critical_ready
@@ -776,7 +784,9 @@ mod tests {
         let mut notes = Vec::new();
         assert!(!relocate(&dst_dir, &exe_dir, &mut notes));
         // Because critical_ready is false, the session will fall back to
-        // exe_dir — so IdleTrigger.toml must still be intact beside the EXE.
+        // exe_dir — so IdleTrigger.toml must still be intact beside the EXE
+        // and the newly copied config.toml in AppData must be rolled back.
+        assert!(!dst_dir.join(CONFIG).exists());
         assert_eq!(
             fs::read_to_string(exe_dir.join(LEGACY_CONFIG)).unwrap(),
             "language = \"zh-CN\"\n"

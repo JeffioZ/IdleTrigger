@@ -74,8 +74,8 @@ impl Drop for HandleGuard {
 /// threads into the static. The handle is never closed — the session lives
 /// for the process lifetime, like the CRT's Winsock bootstrap.
 struct SessionHandle(*mut core::ffi::c_void);
-// SAFETY: the handle is only used behind TRANSPORT's lock (or lazily created
-// once via get_or_init), never mutated concurrently.
+// SAFETY: the handle is only created and used behind TRANSPORT's lock, never
+// mutated concurrently.
 unsafe impl Send for SessionHandle {}
 unsafe impl Sync for SessionHandle {}
 

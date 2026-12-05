@@ -105,6 +105,7 @@ jobs:
           )
 
       - name: Create Draft Release
+        id: draft_release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           name: IdleTrigger ${{ env.RELEASE_TAG }}
@@ -125,14 +126,19 @@ jobs:
       - name: Verify updater metadata
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ steps.draft_release.outputs.id }}
         run: |
           # The Windows self-updater trusts SHA256SUMS.txt as its primary
           # digest source (github.com host, no API quota). Cross-check every
           # checksum line against the digests GitHub computed on upload so a
           # CI-side mistake cannot publish an updater that would refuse or
-          # mis-verify its own replacements. Draft releases are invisible to
-          # releases/tags/<tag>, so look the release up by tag first.
-          $releaseJson = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases" --jq ('.[] | select(.tag_name == "' + $env:RELEASE_TAG + '")')
+          # mis-verify its own replacements. Fetch by the release id created
+          # above so multiple drafts sharing a tag cannot break JSON parsing.
+          if (-not $env:RELEASE_ID) {
+            Write-Error "Missing release id from Create Draft Release step"
+            exit 1
+          }
+          $releaseJson = gh api "repos/$env:GITHUB_REPOSITORY/releases/$env:RELEASE_ID"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $release = ($releaseJson -join "`n") | ConvertFrom-Json
           if (-not $release) {

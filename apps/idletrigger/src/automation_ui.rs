@@ -2009,7 +2009,11 @@ fn read_draft(ed: HWND, base: &auto::Rule) -> auto::Rule {
     draft.name = clean_single_line(&window_text(get_dlg_item(ed, ED_NAME)));
     draft.action = choice_value(ed, ED_ACTION);
     draft.trigger = choice_value(ed, ED_TRIGGER);
-    draft.process_logic = choice_value(ed, ED_LOGIC);
+    draft.process_logic = match draft.trigger.as_str() {
+        auto::TRIGGER_PROCESS_EXITED => auto::LOGIC_NONE.to_string(),
+        auto::TRIGGER_PROCESS_STARTED => auto::LOGIC_ANY.to_string(),
+        _ => choice_value(ed, ED_LOGIC),
+    };
     draft.blocked_policy = choice_value(ed, ED_BLOCKED);
     draft.date = clean_single_line(&window_text(get_dlg_item(ed, ED_DATE)));
     draft.time = clean_single_line(&window_text(get_dlg_item(ed, ED_TIME)));
@@ -2336,12 +2340,10 @@ pub fn layout_editor() {
         place(ED_LOGIC_LBL, ED_PAD, y, content_w, ED_LABEL_H);
         y += ED_LABEL_H + ED_LABEL_GAP;
         match trigger.as_str() {
-            "process_exited" => {
-                choice_select(ed, ED_LOGIC, auto::LOGIC_NONE);
-                place(ED_CHOOSE, ED_PAD, y, content_w, ED_FIELD_H);
-            }
-            "process_started" => {
-                choice_select(ed, ED_LOGIC, auto::LOGIC_ANY);
+            "process_exited" | "process_started" => {
+                // Keep ED_LOGIC's selection intact while hidden so switching
+                // back to a scheduled trigger restores the user's prior choice;
+                // read_draft() supplies LOGIC_NONE / LOGIC_ANY for these triggers.
                 place(ED_CHOOSE, ED_PAD, y, content_w, ED_FIELD_H);
             }
             _ => {

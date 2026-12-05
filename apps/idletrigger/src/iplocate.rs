@@ -138,7 +138,20 @@ fn fetch_ipwho() -> Option<Location> {
         fail(format!("HTTP {}", response.status));
         return None;
     }
-    parse_ipwho(&String::from_utf8_lossy(&response.body))
+    let body = String::from_utf8_lossy(&response.body);
+    let parsed = parse_ipwho(&body);
+    if parsed.is_none() {
+        let detail = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| {
+                v.get("message")
+                    .and_then(|m| m.as_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "invalid response payload".into());
+        fail(detail);
+    }
+    parsed
 }
 
 /// Keep the display label alongside the coordinates used for solar calculations.

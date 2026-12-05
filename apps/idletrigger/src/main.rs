@@ -1022,10 +1022,13 @@ unsafe extern "system" fn hidden_proc(
                 apply_stay_awake();
                 refresh_checkboxes();
                 refresh_status();
+                let mut showed_dialog = false;
                 if let Some(error) = selfupdate::take_error() {
+                    showed_dialog = true;
                     warn_dialog("", &error);
                 }
                 if let Some(message) = selfupdate::take_feedback() {
+                    showed_dialog = true;
                     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK};
                     let _ = windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
                         Some(hwnd(&PANEL)),
@@ -1037,13 +1040,16 @@ unsafe extern "system" fn hidden_proc(
                 // An explicit check (tray menu or the settings button) found a
                 // newer release: open the one-click confirm by itself.
                 if selfupdate::take_update_prompt() {
+                    showed_dialog = true;
                     update_prompt_and_begin();
                 }
                 finish_theme_requests();
                 automation::show_save_errors();
-                apply_stay_awake();
-                refresh_checkboxes();
-                refresh_status();
+                if showed_dialog {
+                    apply_stay_awake();
+                    refresh_checkboxes();
+                    refresh_status();
+                }
                 LRESULT(0)
             }
             windows::Win32::UI::WindowsAndMessaging::WM_POWERBROADCAST if wparam.0 == 0x8013 => {

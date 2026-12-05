@@ -291,9 +291,14 @@ unsafe fn center(hwnd: HWND) {
         }
         let w = wr.right - wr.left;
         let h = wr.bottom - wr.top;
-        // Center on the monitor where the user currently works (the main
-        // panel), not blindly on the primary screen.
-        let anchor = HWND(crate::PANEL.load(Ordering::SeqCst) as *mut _);
+        // Center on the monitor where the user currently works (foreground
+        // window first, falling back to the panel window), matching warning.rs.
+        let fg = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
+        let anchor = if !fg.is_invalid() {
+            fg
+        } else {
+            HWND(crate::PANEL.load(Ordering::SeqCst) as *mut _)
+        };
         let (x, y) = if anchor.is_invalid() {
             crate::display::centered_on(hwnd, w, h)
         } else {

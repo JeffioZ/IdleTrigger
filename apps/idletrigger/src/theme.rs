@@ -566,7 +566,9 @@ pub fn prepare_popup_menu(owner: HWND, dark: bool) {
             func();
         }
         set_preferred_app_mode_for(dark);
-        allow_dark_for_window(owner, dark);
+        if !owner.is_invalid() {
+            allow_dark_for_window(owner, dark);
+        }
         // FlushMenuThemes — ordinal 136.
         let flush = *FLUSH.get_or_init(|| {
             get_proc_by_ordinal(uxtheme, 136).map(|p| std::mem::transmute::<_, NoArg>(p))
