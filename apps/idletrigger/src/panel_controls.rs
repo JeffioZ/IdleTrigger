@@ -159,7 +159,11 @@ pub(crate) fn owner_button(spec: &ControlSpec, height: i32) -> HWND {
 /// Owner-drawn static (Go: ssOwnerDraw STATIC) painted by the parent.
 pub(crate) fn owner_static(spec: &ControlSpec, height: i32) -> HWND {
     // SS_OWNERDRAW = 13 (Go raw style value).
-    unsafe { create_control(spec, w!("STATIC"), 13, height) }
+    unsafe {
+        let hwnd_ = create_control(spec, w!("STATIC"), 13, height);
+        nativeform::suppress_erase(hwnd_);
+        hwnd_
+    }
 }
 
 pub(crate) fn static_text(spec: &ControlSpec) -> HWND {

@@ -326,6 +326,68 @@ pub fn pane_blank_transparent(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPAR
     LRESULT(windows::Win32::UI::WindowsAndMessaging::HTTRANSPARENT as isize)
 }
 
+/// Subclasses an owner-drawn static control to skip class-brush background
+/// erasing (`WM_ERASEBKGND`), completing the no-flicker contract alongside
+/// buffered `WM_DRAWITEM` painting without adding hover/focus tracking.
+pub fn suppress_erase(control: HWND) {
+    if control.is_invalid() {
+        return;
+    }
+    let key = control.0 as isize;
+    if with_no_erase(|m| m.contains_key(&key)) {
+        return;
+    }
+    unsafe {
+        let proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT = no_erase_proc;
+        #[allow(clippy::fn_to_numeric_cast)]
+        let raw = proc as isize;
+        #[cfg(target_arch = "x86")]
+        let old = SetWindowLongPtrW(control, GWLP_WNDPROC, raw as i32) as isize;
+        #[cfg(not(target_arch = "x86"))]
+        let old = SetWindowLongPtrW(control, GWLP_WNDPROC, raw);
+        if old != 0 {
+            with_no_erase(|m| {
+                m.insert(key, old);
+            });
+        }
+    }
+}
+
+fn with_no_erase<R>(f: impl FnOnce(&mut HashMap<isize, isize>) -> R) -> R {
+    static NO_ERASE: std::sync::LazyLock<Mutex<HashMap<isize, isize>>> =
+        std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+    f(&mut crate::runtime::lock(&NO_ERASE))
+}
+
+unsafe extern "system" fn no_erase_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    unsafe {
+        if msg == windows::Win32::UI::WindowsAndMessaging::WM_ERASEBKGND {
+            return LRESULT(1);
+        }
+        let key = hwnd.0 as isize;
+        let old = if msg == WM_NCDESTROY {
+            with_no_erase(|m| m.remove(&key))
+        } else {
+            with_no_erase(|m| m.get(&key).copied())
+        };
+        let Some(old) = old else {
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+        };
+        CallWindowProcW(
+            std::mem::transmute::<isize, WNDPROC>(old),
+            hwnd,
+            msg,
+            wparam,
+            lparam,
+        )
+    }
+}
+
 /// Subclasses `control` to observe hover/press/focus for owner drawing.
 pub fn track(control: HWND) {
     if control.is_invalid() {

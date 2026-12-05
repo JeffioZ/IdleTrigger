@@ -150,8 +150,12 @@ pub(crate) fn idle_action_labels() -> Vec<String> {
 /// refresh both run through it, so captions and combo items can never
 /// drift between the two sites.
 pub(crate) fn power_page_spec() -> Vec<crate::kit::spec::ControlSpec> {
-    let (idle_slot0, idle_w0) = row_slot(ROW_W, 2, 0);
-    let (idle_slot1, idle_w1) = row_slot(ROW_W, 2, 1);
+    // "Enhanced idle detection" is longer than "Pause in fullscreen";
+    // bias the split slightly left so both fit without ellipsis in English.
+    let idle_slot0 = 0;
+    let idle_w0 = 236;
+    let idle_slot1 = idle_w0 + 12;
+    let idle_w1 = ROW_W - idle_slot1;
     let mut specs = vec![
         ControlSpec::card(CARD_BASE, (CONTENT_X, 114, CARD_W, 152)),
         ControlSpec::label(

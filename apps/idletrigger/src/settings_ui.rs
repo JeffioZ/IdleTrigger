@@ -1493,17 +1493,12 @@ fn save() {
             }
             approved = Some(current);
         }
-        let mut failures = Vec::new();
+        let mut failures: Vec<(&'static str, Option<String>)> = Vec::new();
         crate::log_line("settings changed");
         // Apply only effects introduced by this successful merge, including
         // the individual wallpaper/cursor side. Unrelated saves keep restores.
         crate::theme_engine::apply_current_side(changes.appearance);
         crate::apply_stay_awake();
-        if changes.language {
-            crate::apply_language(&crate::cfg_map(|c| c.language.clone()));
-        }
-        crate::refresh_checkboxes();
-        crate::refresh_status();
         // The worker refreshes restore availability when the queued
         // appearance operation completes, if this window is still open.
         // Settings do not directly change the active palette. Theme changes
@@ -1515,7 +1510,7 @@ fn save() {
             if crate::cfg_map(|c| c.hotkeys_enabled) {
                 let failed = crate::system::register_all();
                 if !failed.is_empty() {
-                    failures.push(format!("{}: {}", t_pub("menu_hotkeys"), failed.join(", ")));
+                    failures.push(("menu_hotkeys", Some(failed.join(", "))));
                 }
             }
         }
@@ -1525,17 +1520,29 @@ fn save() {
                     Ok(exe) if crate::system::autostart_enable(&exe.to_string_lossy()) => {
                         crate::log_line("autostart enabled from settings");
                     }
-                    Ok(_) => failures.push(t_pub("menu_autostart")),
-                    Err(error) => failures.push(format!("{}: {error}", t_pub("menu_autostart"))),
+                    Ok(_) => failures.push(("menu_autostart", None)),
+                    Err(error) => failures.push(("menu_autostart", Some(error.to_string()))),
                 }
             } else if crate::system::autostart_disable() {
                 crate::log_line("autostart disabled from settings");
             } else {
-                failures.push(t_pub("menu_autostart"));
+                failures.push(("menu_autostart", None));
             }
         }
         if !failures.is_empty() {
-            let details = failures.join(", ");
+            if changes.language {
+                crate::apply_language(&crate::cfg_map(|c| c.language.clone()));
+            }
+            crate::refresh_checkboxes();
+            crate::refresh_status();
+            let details = failures
+                .into_iter()
+                .map(|(key, detail)| match detail {
+                    Some(detail) => format!("{}: {detail}", t_pub(key)),
+                    None => t_pub(key),
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
             crate::log_line(&format!("settings system integration failed: {details}"));
             // Config has been saved, including merged external changes.
             // Refresh the controls/baseline together; retain only the failed
@@ -1552,7 +1559,15 @@ fn save() {
             );
             return;
         }
+        // Destroy the settings dialog before applying a language swap so
+        // `settings_ui::refresh_language()` does not cloak/retheme/reveal a
+        // window that is about to close (which causes a visible flash).
         let _ = DestroyWindow(hwnd);
+        if changes.language {
+            crate::apply_language(&crate::cfg_map(|c| c.language.clone()));
+        }
+        crate::refresh_checkboxes();
+        crate::refresh_status();
     }
 }
 
