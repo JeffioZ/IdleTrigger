@@ -325,6 +325,7 @@ pub(crate) fn handle_key(window: HWND, key: usize) -> bool {
     if window != mgr() || window.is_invalid() {
         return false;
     }
+    let _dpi = crate::dpi::Scope::window(window);
     let view = VIEW.load(Ordering::SeqCst);
     if key == 0x1b && view == VIEW_EDIT {
         if leave_draft() {
@@ -751,6 +752,7 @@ pub fn refresh_language() {
     if window.is_invalid() {
         return;
     }
+    let _dpi = crate::dpi::Scope::window(window);
     let has_draft = crate::runtime::lock(&DRAFT).is_some();
     let edited = has_draft.then(draft_from_form);
     let selected = selected_index();

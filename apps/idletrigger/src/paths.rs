@@ -46,21 +46,23 @@ impl DataLocation {
 /// (`.bak`), and crash leftovers (hidden `.{name}-{pid}.tmp`,
 /// `.corrupt-{unix}` state copies).
 fn mapped_name(name: &str) -> Option<String> {
-    let (prefix, replacement) = if name.starts_with(".IdleTrigger.toml") {
-        (".IdleTrigger.toml", ".config.toml")
-    } else if name.starts_with("IdleTrigger.toml") {
-        ("IdleTrigger.toml", CONFIG)
-    } else if name.starts_with("IdleTrigger.log") {
-        ("IdleTrigger.log", "app.log")
-    } else if name.starts_with("IdleTrigger.state.json") {
-        ("IdleTrigger.state.json", STATE)
-    } else if name.starts_with(".IdleTrigger-state") {
+    let prefixes = [
+        (".IdleTrigger.toml", ".config.toml"),
+        ("IdleTrigger.toml", CONFIG),
+        ("IdleTrigger.log", "app.log"),
+        ("IdleTrigger.state.json", STATE),
         // Crash leftover of the state file's atomic save.
-        (".IdleTrigger-state", ".state")
-    } else {
-        return None;
-    };
-    Some(format!("{replacement}{}", &name[prefix.len()..]))
+        (".IdleTrigger-state", ".state"),
+    ];
+    for (prefix, replacement) in prefixes {
+        if name
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+        {
+            return Some(format!("{replacement}{}", &name[prefix.len()..]));
+        }
+    }
+    None
 }
 
 fn local_app_data() -> Option<PathBuf> {
@@ -274,6 +276,14 @@ fn relocate(dir: &Path, exe_dir: &Path, notes: &mut Vec<String>) -> bool {
     let Ok(entries) = std::fs::read_dir(exe_dir) else {
         return false;
     };
+    // Phase 1: copy and verify everything while keeping all legacy sources
+    // intact. Deleting any source before we know all critical files succeeded
+    // would leave a fallback-to-legacy session without its config or state.
+    enum RemovalKind {
+        Moved,
+        Superseded { identical: bool },
+    }
+    let mut deferred_removals: Vec<(PathBuf, String, RemovalKind)> = Vec::new();
     for entry in entries.flatten() {
         if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
             continue;
@@ -284,7 +294,8 @@ fn relocate(dir: &Path, exe_dir: &Path, notes: &mut Vec<String>) -> bool {
         let Some(new_name) = mapped_name(&name) else {
             continue;
         };
-        let critical = name == LEGACY_CONFIG || name == LEGACY_STATE;
+        let critical =
+            name.eq_ignore_ascii_case(LEGACY_CONFIG) || name.eq_ignore_ascii_case(LEGACY_STATE);
         let src = exe_dir.join(&name);
         let dst = dir.join(&new_name);
         // A zero-byte destination beside a non-empty source is a torn
@@ -292,7 +303,7 @@ fn relocate(dir: &Path, exe_dir: &Path, notes: &mut Vec<String>) -> bool {
         // the copy below repopulates from the intact source, instead of the
         // AppData-wins rule deleting that source as "superseded".
         if dst.exists()
-            && std::fs::metadata(&dst).is_ok_and(|meta| meta.len() == 0)
+            && std::fs::metadata(&dst).is_ok_and(|meta| meta.is_file() && meta.len() == 0)
             && std::fs::metadata(&src).is_ok_and(|meta| meta.len() > 0)
         {
             notes.push(format!(
@@ -309,16 +320,7 @@ fn relocate(dir: &Path, exe_dir: &Path, notes: &mut Vec<String>) -> bool {
                     "relocation: could not compare {name}; both copies kept for the next launch"
                 )),
                 Some(identical) => {
-                    if let Err(err) = std::fs::remove_file(&src) {
-                        notes.push(format!(
-                            "relocation: keeping duplicate {} beside the EXE ({err})",
-                            name
-                        ));
-                    } else if !identical {
-                        notes.push(format!(
-                            "relocation: discarded superseded {name} beside the EXE"
-                        ));
-                    }
+                    deferred_removals.push((src, name, RemovalKind::Superseded { identical }));
                 }
             }
         } else if let Err(err) = copy_with_mtime(&src, &dst) {
@@ -336,13 +338,29 @@ fn relocate(dir: &Path, exe_dir: &Path, notes: &mut Vec<String>) -> bool {
             if critical && std::fs::remove_file(&dst).is_err() {
                 critical_ready = false;
             }
-        } else if let Err(err) = std::fs::remove_file(&src) {
-            notes.push(format!(
-                "relocation: moved {name} but could not remove the original ({err})"
-            ));
+        } else {
+            deferred_removals.push((src, name, RemovalKind::Moved));
         }
         if critical && !dst.is_file() {
             critical_ready = false;
+        }
+    }
+    // Phase 2: remove legacy sources only when every critical file is safely
+    // in place at the destination.
+    if critical_ready {
+        for (src, name, kind) in deferred_removals {
+            match (std::fs::remove_file(&src), kind) {
+                (Err(err), RemovalKind::Moved) => notes.push(format!(
+                    "relocation: moved {name} but could not remove the original ({err})"
+                )),
+                (Err(err), RemovalKind::Superseded { .. }) => notes.push(format!(
+                    "relocation: keeping duplicate {name} beside the EXE ({err})"
+                )),
+                (Ok(()), RemovalKind::Superseded { identical: false }) => notes.push(format!(
+                    "relocation: discarded superseded {name} beside the EXE"
+                )),
+                (Ok(()), _) => {}
+            }
         }
     }
     critical_ready
@@ -394,6 +412,19 @@ fn copy_with_mtime(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+fn read_full(file: &mut std::fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match file.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(filled)
+}
+
 /// `Some(equal)` when both files were fully readable; `None` when either
 /// side could not be read, which callers must treat as "not comparable"
 /// rather than evidence of difference.
@@ -403,8 +434,10 @@ fn same_bytes(a: &Path, b: &Path) -> Option<bool> {
     };
     let (mut chunk_a, mut chunk_b) = ([0u8; 64 * 1024], [0u8; 64 * 1024]);
     loop {
-        let (Ok(read_a), Ok(read_b)) = (file_a.read(&mut chunk_a), file_b.read(&mut chunk_b))
-        else {
+        let (Ok(read_a), Ok(read_b)) = (
+            read_full(&mut file_a, &mut chunk_a),
+            read_full(&mut file_b, &mut chunk_b),
+        ) else {
             return None;
         };
         if read_a != read_b {
@@ -709,5 +742,49 @@ mod tests {
         };
         assert_eq!(location.config_file(), dir.join("config.toml"));
         assert_eq!(location.state_file(), dir.join("state.json"));
+    }
+
+    #[test]
+    fn mapped_name_is_ascii_case_insensitive() {
+        assert_eq!(mapped_name("idletrigger.toml").as_deref(), Some(CONFIG));
+        assert_eq!(
+            mapped_name("IDLETRIGGER.TOML.bak").as_deref(),
+            Some("config.toml.bak")
+        );
+        assert_eq!(
+            mapped_name("idletrigger.state.json").as_deref(),
+            Some(STATE)
+        );
+        assert_eq!(
+            mapped_name("IdleTrigger.LOG.1").as_deref(),
+            Some("app.log.1")
+        );
+    }
+
+    #[test]
+    fn partial_migration_failure_keeps_all_legacy_sources_intact() {
+        let root = temp_root("partial");
+        let exe_dir = root.join("exe");
+        let dst_dir = root.join("appdata");
+        fs::create_dir_all(&exe_dir).unwrap();
+        // Block `state.json` at the destination with a directory so its copy
+        // fails while `IdleTrigger.toml` succeeds.
+        fs::create_dir_all(dst_dir.join(STATE)).unwrap();
+        write(&exe_dir.join(LEGACY_CONFIG), "language = \"zh-CN\"\n");
+        write(&exe_dir.join(LEGACY_STATE), "{\"runs\":1}");
+
+        let mut notes = Vec::new();
+        assert!(!relocate(&dst_dir, &exe_dir, &mut notes));
+        // Because critical_ready is false, the session will fall back to
+        // exe_dir — so IdleTrigger.toml must still be intact beside the EXE.
+        assert_eq!(
+            fs::read_to_string(exe_dir.join(LEGACY_CONFIG)).unwrap(),
+            "language = \"zh-CN\"\n"
+        );
+        assert_eq!(
+            fs::read_to_string(exe_dir.join(LEGACY_STATE)).unwrap(),
+            "{\"runs\":1}"
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }

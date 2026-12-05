@@ -186,7 +186,7 @@ impl ControlSpec {
         }
     }
 
-    /// Hyperlink with create-only text (phase captions own themselves).
+    /// Push button with create-only text (phase captions own themselves).
     pub fn button_init(id: i32, key: &'static str, rect: (i32, i32, i32, i32)) -> Self {
         Self {
             id,
@@ -219,8 +219,8 @@ impl ControlSpec {
 
     fn caption(&self) -> String {
         match &self.text {
-            Text::Key(key) => crate::t_pub(key),
-            Text::Literal(text) | Text::Init(text) => (*text).to_string(),
+            Text::Key(key) | Text::Init(key) => crate::t_pub(key),
+            Text::Literal(text) => (*text).to_string(),
             Text::None => String::new(),
         }
     }

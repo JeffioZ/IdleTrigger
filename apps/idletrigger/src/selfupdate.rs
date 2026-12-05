@@ -1203,7 +1203,19 @@ fn apply_ready_update(expected_version: &str) -> Result<(), String> {
 /// leave the machine without a running app; the sole exception is an updated
 /// build still alive when its startup confirmation times out.
 fn replace_script(source: &Path, destination: &Path, expected_sha256: &str) -> String {
-    let ps_quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
+    // PowerShell lexes ASCII '\'' and the four Unicode curly single quotes as
+    // single-quoted string delimiters; doubling each prevents syntax breaks
+    // and command injection from paths containing smart apostrophes.
+    let ps_quote = |path: &Path| {
+        let mut out = String::new();
+        for ch in path.to_string_lossy().chars() {
+            if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+                out.push(ch);
+            }
+            out.push(ch);
+        }
+        out
+    };
     format!(
         "$ErrorActionPreference = 'Stop'\n\
          $src = '{}'\n\
@@ -1216,7 +1228,12 @@ fn replace_script(source: &Path, destination: &Path, expected_sha256: &str) -> S
          $marker = Join-Path (Split-Path -Parent $src) '{PENDING_APPLY_MARKER}'\n\
          try {{\n\
            $previous = Get-Process -Id {} -ErrorAction SilentlyContinue\n\
-           if ($null -ne $previous) {{ $previous.WaitForExit(); $previous.Dispose() }}\n\
+           if ($null -ne $previous) {{\n\
+             $sameExe = $true\n\
+             try {{ if ($previous.Path -and ($previous.Path -ne $dst)) {{ $sameExe = $false }} }} catch {{}}\n\
+             if ($sameExe) {{ $null = $previous.WaitForExit(30000) }}\n\
+             $previous.Dispose()\n\
+           }}\n\
            if ((-not (Test-Path -LiteralPath $dst)) -and (Test-Path -LiteralPath $old)) {{ Move-Item -LiteralPath $old -Destination $dst -Force }}\n\
            Copy-Item -LiteralPath $src -Destination $new -Force\n\
            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $new).Hash.ToLowerInvariant()\n\
@@ -1240,17 +1257,25 @@ fn replace_script(source: &Path, destination: &Path, expected_sha256: &str) -> S
          }} catch {{\n\
            $failure = $_\n\
            # Failure trail: the next start logs and deletes it (drain_replace_error).\n\
-           $failure | Out-File -LiteralPath (Join-Path (Split-Path -Parent $src) '{REPLACE_ERROR_LOG}') -Encoding utf8\n\
-           if ($replaced -and ($null -eq $process -or $process.HasExited) -and (Test-Path -LiteralPath $old)) {{\n\
-             if (Test-Path -LiteralPath $dst) {{ [System.IO.File]::Replace($old, $dst, $null, $true) }} else {{ Move-Item -LiteralPath $old -Destination $dst -Force }}\n\
-           }} elseif ((-not (Test-Path -LiteralPath $dst)) -and (Test-Path -LiteralPath $old)) {{ Copy-Item -LiteralPath $old -Destination $dst -Force }}\n\
+           try {{ $failure | Out-File -LiteralPath (Join-Path (Split-Path -Parent $src) '{REPLACE_ERROR_LOG}') -Encoding utf8 }} catch {{}}\n\
+           try {{\n\
+             if ($replaced -and ($null -eq $process -or $process.HasExited) -and (Test-Path -LiteralPath $old)) {{\n\
+               $restored = $false\n\
+               for ($r = 0; $r -lt 10 -and -not $restored; $r++) {{\n\
+                 try {{\n\
+                   if (Test-Path -LiteralPath $dst) {{ [System.IO.File]::Replace($old, $dst, $null, $true) }} else {{ Move-Item -LiteralPath $old -Destination $dst -Force }}\n\
+                   $restored = $true\n\
+                 }} catch {{ Start-Sleep -Milliseconds 250 }}\n\
+               }}\n\
+             }} elseif ((-not (Test-Path -LiteralPath $dst)) -and (Test-Path -LiteralPath $old)) {{ Copy-Item -LiteralPath $old -Destination $dst -Force }}\n\
+           }} catch {{}}\n\
            $updatedAlive = $replaced -and $null -ne $process -and -not $process.HasExited\n\
            if (-not $updatedAlive -and (Test-Path -LiteralPath $dst)) {{\n\
-             Start-Process -FilePath $dst -WorkingDirectory (Split-Path -Parent $dst) -WindowStyle Hidden\n\
+             try {{ Start-Process -FilePath $dst -WorkingDirectory (Split-Path -Parent $dst) -WindowStyle Hidden }} catch {{}}\n\
            }}\n\
            exit 1\n\
          }} finally {{\n\
-           if (Test-Path -LiteralPath $new) {{ Remove-Item -LiteralPath $new -Force }}\n\
+           if (Test-Path -LiteralPath $new) {{ Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue }}\n\
          }}\n",
         ps_quote(source),
         ps_quote(destination),
@@ -1918,5 +1943,18 @@ mod tests {
         assert_eq!(drain_replace_error(&dir), None);
         assert!(!dir.join(REPLACE_ERROR_LOG).exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn replace_script_escapes_unicode_single_quotes_and_guards_recovery() {
+        let script = replace_script(
+            Path::new(r"C:\Alex’s Tools\it's\update\staged.exe"),
+            Path::new(r"C:\Alex’s Tools\it's\IdleTrigger.exe"),
+            "AABB",
+        );
+        assert!(script.contains(r"C:\Alex’’s Tools\it''s\update\staged.exe"));
+        assert!(script.contains(r"C:\Alex’’s Tools\it''s\IdleTrigger.exe"));
+        assert!(script.contains("WaitForExit(30000)"));
+        assert!(script.contains("-ErrorAction SilentlyContinue"));
     }
 }

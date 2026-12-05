@@ -234,13 +234,23 @@ fn refresh_ui() {
 pub fn send(request: &str) -> Option<String> {
     let name = pipe_name()?;
     for _ in 0..20 {
-        if let Ok(pipe) = Pipe::open(&name) {
-            // Once connected, any transmission failure is ambiguous. Never
-            // replay a command whose side effects might already have run.
-            return Some(match pipe.write(request).and_then(|_| pipe.read()) {
-                Ok(reply) if !reply.is_empty() => reply,
-                _ => "err: IPC response unavailable; command outcome unknown".into(),
-            });
+        match Pipe::open(&name) {
+            Ok(pipe) => {
+                // Once connected, any transmission failure is ambiguous. Never
+                // replay a command whose side effects might already have run.
+                return Some(match pipe.write(request).and_then(|_| pipe.read()) {
+                    Ok(reply) if !reply.is_empty() => reply,
+                    _ => "err: IPC response unavailable; command outcome unknown".into(),
+                });
+            }
+            Err(error)
+                if error.code()
+                    == windows::Win32::Foundation::ERROR_FILE_NOT_FOUND.to_hresult()
+                    && crate::single_instance::running() == Ok(false) =>
+            {
+                return None;
+            }
+            Err(_) => {}
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -690,7 +700,7 @@ impl Pipe {
     pub fn open(name: &str) -> Result<Self> {
         let name = wide(name);
         unsafe {
-            CreateFileW(
+            let handle = CreateFileW(
                 PCWSTR(name.as_ptr()),
                 FILE_GENERIC_READ.0 | FILE_GENERIC_WRITE.0,
                 FILE_SHARE_MODE(0),
@@ -698,8 +708,16 @@ impl Pipe {
                 OPEN_EXISTING,
                 FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
                 None,
-            )
-            .map(Self)
+            )?;
+            let pipe = Self(handle);
+            let mode = PIPE_READMODE_MESSAGE;
+            let _ = windows::Win32::System::Pipes::SetNamedPipeHandleState(
+                pipe.0,
+                Some(&mode),
+                None,
+                None,
+            );
+            Ok(pipe)
         }
     }
 

@@ -124,6 +124,7 @@ pub(crate) static PK_SORT: Mutex<(i32, bool)> = Mutex::new((0, true));
 static PK_POPULATING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn show_picker(owner: HWND) {
+    let _dpi = crate::dpi::Scope::window(owner);
     unsafe {
         if HWND(PICKER_HWND.load(Ordering::SeqCst) as *mut _).0 as usize == 0 {
             create_picker(owner);
@@ -928,10 +929,15 @@ unsafe extern "system" fn picker_list_proc(
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
-    _id: usize,
+    id: usize,
     _data: usize,
 ) -> LRESULT {
     unsafe {
+        if msg == windows::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
+            let _ =
+                windows::Win32::UI::Shell::RemoveWindowSubclass(hwnd, Some(picker_list_proc), id);
+            return windows::Win32::UI::Shell::DefSubclassProc(hwnd, msg, wparam, lparam);
+        }
         let pk = HWND(PICKER_HWND.load(Ordering::SeqCst) as *mut _);
         match msg {
             windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONDOWN

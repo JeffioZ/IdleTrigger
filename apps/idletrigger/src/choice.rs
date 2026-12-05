@@ -922,6 +922,9 @@ fn draw_popup_header(
     let scale = scale();
     paint::fill_rect(hdc, bounds, p.elevated);
     let mut text = label.encode_utf16().collect::<Vec<u16>>();
+    if text.is_empty() {
+        return;
+    }
     let mut text_bounds = RECT {
         left: bounds.left + crate::paint::sp(10, scale),
         top: bounds.top,

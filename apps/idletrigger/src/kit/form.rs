@@ -130,7 +130,18 @@ impl FormWindow {
                 right: crate::scale_pub(spec.client_w),
                 bottom: crate::scale_pub(spec.client_h),
             };
-            let _ = AdjustWindowRectEx(&mut frame, spec.style, false, WINDOW_EX_STYLE(0));
+            let dpi = if !spec.anchor.is_invalid() {
+                windows::Win32::UI::HiDpi::GetDpiForWindow(spec.anchor).max(96)
+            } else {
+                96
+            };
+            let _ = windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi(
+                &mut frame,
+                spec.style,
+                false,
+                WINDOW_EX_STYLE(0),
+                dpi,
+            );
             let win_w = frame.right - frame.left;
             let win_h = frame.bottom - frame.top;
             let (x, y) = center_on_anchor(spec.anchor, win_w, win_h);

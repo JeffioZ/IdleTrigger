@@ -2054,7 +2054,10 @@ unsafe fn draw_settings_item_impl(
             scale,
             progress,
         );
-    } else if matches!(id, ID_RESTORE_PREV | ID_LOCK_PREVIEW | ID_APP_UPDATE_CHECK) {
+    } else if matches!(
+        id,
+        ID_RESTORE_PREV | ID_RESTORE_DEFAULT | ID_LOCK_PREVIEW | ID_APP_UPDATE_CHECK
+    ) {
         // Buttons that sit on a card face must erase with the card
         // color, or their background punch-through shows window ink.
         let state = crate::nativeform::control_state(item.control, item.state);
@@ -2322,11 +2325,7 @@ pub fn refresh_language() {
     // the value-preserving refresh.
     refresh_wallpaper_choices(hwnd);
     refresh_cursor_choices(hwnd);
-    set_text(
-        hwnd,
-        ID_THEME_LOCATION_STATUS,
-        &location_status_text(combo_sel(hwnd, ID_LOCATION_SOURCE) == 1),
-    );
+    refresh_location_status();
     unsafe {
         create_tooltip(hwnd);
     }

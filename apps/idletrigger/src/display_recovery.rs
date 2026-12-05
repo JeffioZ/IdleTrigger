@@ -2,7 +2,7 @@
 //! variable refresh rate does not look like a monitor being reconnected.
 use std::sync::{
     Mutex,
-    atomic::{AtomicU32, AtomicU64, Ordering},
+    atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant};
 use windows::Win32::Devices::Display::*;
@@ -10,6 +10,7 @@ use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, LUID}
 
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 static EVENTS: AtomicU32 = AtomicU32::new(0);
+static CONSECUTIVE_FAILURES: AtomicU8 = AtomicU8::new(0);
 static HISTORY: Mutex<(Option<Instant>, Option<Instant>)> = Mutex::new((None, None));
 
 pub fn changed() {
@@ -195,8 +196,19 @@ pub fn finish(prepared: Prepared, switched: bool) {
         // Even a partially failed theme-file apply may have reset native styles.
         crate::request_theme_repair_refresh();
         if let Err(error) = result {
-            crate::log_line(&format!("automatic theme recovery failed: {error}"));
-            return;
+            let failures = CONSECUTIVE_FAILURES.fetch_add(1, Ordering::SeqCst) + 1;
+            if failures < 2 {
+                crate::log_line(&format!(
+                    "automatic theme recovery failed (attempt {failures}): {error}"
+                ));
+                return;
+            }
+            CONSECUTIVE_FAILURES.store(0, Ordering::SeqCst);
+            crate::log_line(&format!(
+                "automatic theme recovery failed after {failures} attempts; clearing pending event: {error}"
+            ));
+        } else {
+            CONSECUTIVE_FAILURES.store(0, Ordering::SeqCst);
         }
     }
     if prepared.stable {

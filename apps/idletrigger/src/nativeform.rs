@@ -204,12 +204,14 @@ unsafe extern "system" fn cue_proc(
                 SelectObject(dc, HGDIOBJ(font.0 as *mut _));
                 let key = *(data as *const &'static str);
                 let mut text: Vec<u16> = crate::t_pub(key).encode_utf16().collect();
-                DrawTextW(
-                    dc,
-                    &mut text,
-                    &mut rect,
-                    DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS | DT_VCENTER,
-                );
+                if !text.is_empty() {
+                    DrawTextW(
+                        dc,
+                        &mut text,
+                        &mut rect,
+                        DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS | DT_VCENTER,
+                    );
+                }
                 let _ = RestoreDC(dc, saved);
                 if msg != WM_PRINTCLIENT {
                     ReleaseDC(Some(control), dc);

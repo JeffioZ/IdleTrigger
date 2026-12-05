@@ -30,6 +30,11 @@ pub(crate) fn measured_text_width(parent: HWND, font: HFONT, label: &str) -> i32
             windows::Win32::Graphics::Gdi::HGDIOBJ(font.0),
         );
         let mut text: Vec<u16> = label.encode_utf16().collect();
+        if text.is_empty() {
+            windows::Win32::Graphics::Gdi::SelectObject(hdc, old);
+            let _ = windows::Win32::Graphics::Gdi::ReleaseDC(Some(parent), hdc);
+            return 0;
+        }
         let mut bounds = RECT::default();
         let height = windows::Win32::Graphics::Gdi::DrawTextW(
             hdc,

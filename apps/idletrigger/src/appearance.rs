@@ -262,11 +262,7 @@ fn write_cursor_state(paths: &[String], scheme_name: &str) -> Result<(), String>
         for (value, path) in CURSOR_NAMES.iter().zip(paths) {
             let wide_value = wide(value);
             let wide_path = wide(path);
-            let bytes: Vec<u8> = wide_path
-                .iter()
-                .flat_map(|u| u.to_le_bytes())
-                .chain([0u8, 0])
-                .collect();
+            let bytes: Vec<u8> = wide_path.iter().flat_map(|u| u.to_le_bytes()).collect();
             let status = RegSetValueExW(
                 target,
                 PCWSTR(wide_value.as_ptr()),
@@ -279,11 +275,7 @@ fn write_cursor_state(paths: &[String], scheme_name: &str) -> Result<(), String>
             }
         }
         let name_wide = wide(scheme_name);
-        let name_bytes: Vec<u8> = name_wide
-            .iter()
-            .flat_map(|u| u.to_le_bytes())
-            .chain([0u8, 0])
-            .collect();
+        let name_bytes: Vec<u8> = name_wide.iter().flat_map(|u| u.to_le_bytes()).collect();
         let status = RegSetValueExW(
             target,
             PCWSTR::null(),
@@ -447,11 +439,21 @@ impl Drop for ComApartment {
     }
 }
 
-fn desktop_wallpaper() -> Result<(ComApartment, IDesktopWallpaper), String> {
+/// Keeps `IDesktopWallpaper` before `ComApartment` so the COM proxy always
+/// releases before `CoUninitialize` regardless of caller bindings.
+struct DesktopWallpaperSession {
+    api: IDesktopWallpaper,
+    _apartment: ComApartment,
+}
+
+fn desktop_wallpaper() -> Result<DesktopWallpaperSession, String> {
     let apartment = ComApartment::enter()?;
     let api = unsafe { CoCreateInstance(&DesktopWallpaper, None, CLSCTX_ALL) }
         .map_err(|error| format!("DesktopWallpaper COM: {error}"))?;
-    Ok((apartment, api))
+    Ok(DesktopWallpaperSession {
+        api,
+        _apartment: apartment,
+    })
 }
 
 /// Reads a CoTaskMem-allocated wide string, then frees it.
@@ -473,7 +475,8 @@ fn take_pwstr(pw: windows::core::PWSTR) -> Option<String> {
 /// Captures the current wallpaper state. A setup without any per-monitor
 /// image is a solid-color background.
 fn snapshot_wallpaper() -> Result<String, String> {
-    let (_apartment, api) = desktop_wallpaper()?;
+    let session = desktop_wallpaper()?;
+    let api = &session.api;
     unsafe {
         let count = api
             .GetMonitorDevicePathCount()
@@ -535,7 +538,8 @@ fn snapshot_wallpaper() -> Result<String, String> {
 /// images that vanished are skipped, but reported as an incomplete restore.
 fn apply_wallpaper_snapshot(snapshot: &WallpaperSnapshot) -> Result<(), String> {
     crate::background_io::ensure_running()?;
-    let (_apartment, api) = desktop_wallpaper()?;
+    let session = desktop_wallpaper()?;
+    let api = &session.api;
     match snapshot {
         WallpaperSnapshot::Solid(r, g, b) => unsafe {
             api.SetWallpaper(PCWSTR::null(), PCWSTR::null())
@@ -565,18 +569,18 @@ fn apply_wallpaper_snapshot(snapshot: &WallpaperSnapshot) -> Result<(), String> 
                     skipped.push(device.clone());
                 }
             }
+            if applied == 0 {
+                return Err(format!(
+                    "no monitor restorable (skipped: {})",
+                    skipped.join(", ")
+                ));
+            }
             if let Some(index) = WALLPAPER_POSITIONS
                 .iter()
                 .position(|name| *name == *position)
             {
                 unsafe { api.SetPosition(DESKTOP_WALLPAPER_POSITION(index as i32)) }
                     .map_err(|error| format!("wallpaper position: {error}"))?;
-            }
-            if applied == 0 {
-                return Err(format!(
-                    "no monitor restorable (skipped: {})",
-                    skipped.join(", ")
-                ));
             }
             if !skipped.is_empty() {
                 return Err(format!(
@@ -741,7 +745,8 @@ fn apply_default_wallpaper() -> Result<(), String> {
         .join(r"Web\Wallpaper\Windows\img0.jpg");
     crate::background_io::require_file(&image)?;
     crate::background_io::ensure_running()?;
-    let (_apartment, api) = desktop_wallpaper()?;
+    let session = desktop_wallpaper()?;
+    let api = &session.api;
     let image_z = wide(&image.to_string_lossy());
     unsafe {
         api.SetWallpaper(PCWSTR::null(), PCWSTR(image_z.as_ptr()))

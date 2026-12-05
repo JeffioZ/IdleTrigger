@@ -593,6 +593,20 @@ fn launch_rule(rule: &core_ctx::CtxRule, path: &str, args: &str) -> bool {
     let params = wide(args);
     let dir = wide(&directory);
     let result = unsafe {
+        struct ComGuard(bool);
+        impl Drop for ComGuard {
+            fn drop(&mut self) {
+                if self.0 {
+                    unsafe { windows::Win32::System::Com::CoUninitialize() };
+                }
+            }
+        }
+        let com_hr = windows::Win32::System::Com::CoInitializeEx(
+            None,
+            windows::Win32::System::Com::COINIT_APARTMENTTHREADED
+                | windows::Win32::System::Com::COINIT_DISABLE_OLE1DDE,
+        );
+        let _com = ComGuard(com_hr.is_ok());
         ShellExecuteW(
             None,
             None,

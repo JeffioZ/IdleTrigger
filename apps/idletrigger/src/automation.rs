@@ -541,6 +541,9 @@ fn tick_with_snapshot(
                 }
             }
             auto::TRIGGER_PROCESS_STARTED | auto::TRIGGER_PROCESS_EXITED => {
+                if snapshot.is_none() {
+                    continue;
+                }
                 let Some(present) = observations.as_ref() else {
                     continue;
                 };

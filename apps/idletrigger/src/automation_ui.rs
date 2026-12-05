@@ -1519,7 +1519,14 @@ unsafe fn resize_manager(client_h: i32) {
             right: s(MGR_W),
             bottom: s(client_h),
         };
-        let _ = AdjustWindowRectEx(&mut frame, style, false, WINDOW_EX_STYLE(0));
+        let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(mgr).max(96);
+        let _ = windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi(
+            &mut frame,
+            style,
+            false,
+            WINDOW_EX_STYLE(0),
+            dpi,
+        );
         let width = frame.right - frame.left;
         let height = frame.bottom - frame.top;
         let (x, y) = crate::kit::form::center_on_anchor(crate::hwnd(&crate::PANEL), width, height);
@@ -2624,6 +2631,7 @@ pub(crate) fn test_process_details_fixture() -> String {
 }
 
 unsafe extern "system" fn ed_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let _dpi = crate::dpi::Scope::window(hwnd);
     crate::guarded_proc(
         "automation-editor",
         hwnd,
@@ -2817,7 +2825,7 @@ unsafe extern "system" fn ed_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     }
                     let (light, dark) = theme::surface_brush_pairs();
                     let pair = if theme::is_dark() { dark } else { light };
-                    LRESULT(pair.0.0 as isize)
+                    LRESULT((if disabled { pair.1.0 } else { pair.0.0 }) as isize)
                 }
                 WM_DESTROY => {
                     EDIT_HWND.store(0, Ordering::SeqCst);

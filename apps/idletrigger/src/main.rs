@@ -535,6 +535,33 @@ fn scale(v: i32) -> i32 {
     dpi::scale(v)
 }
 
+/// Splits raw command-line arguments (excluding argv[0]) into tray startup
+/// options and CLI tokens. Unknown `--*` startup flags are ignored only before
+/// any CLI subcommand appears (preserving forward compatibility when a newer
+/// updater relaunches this EXE), whereas `--version`, `--help`, and every flag
+/// after a subcommand (such as `nosleep on --for 30m --screen`) pass through
+/// verbatim to `ipc::run_cli`.
+fn parse_startup_args(raw_args: &[std::ffi::OsString]) -> (bool, u64, Vec<String>) {
+    let mut start_minimized = false;
+    let mut startup_delay = 0u64;
+    let mut cli_args: Vec<String> = Vec::new();
+    for arg in raw_args {
+        let Ok(text) = arg.clone().into_string() else {
+            continue;
+        };
+        if !cli_args.is_empty() {
+            cli_args.push(text);
+        } else if text == "--minimized" {
+            start_minimized = true;
+        } else if let Some(v) = text.strip_prefix("--delay=") {
+            startup_delay = v.parse().unwrap_or(0).clamp(0, 60);
+        } else if text == "--version" || text == "--help" || !text.starts_with("--") {
+            cli_args.push(text);
+        }
+    }
+    (start_minimized, startup_delay, cli_args)
+}
+
 fn main() {
     // GUI-process panics are otherwise invisible; keep them diagnosable by
     // writing into the data folder, falling back to the EXE directory (a
@@ -568,7 +595,6 @@ fn main() {
             }
         }
     }));
-    let mut start_minimized = false;
     // COM activation must precede both CLI parsing and the tray mutex.
     if std::env::args_os()
         .nth(1)
@@ -576,42 +602,14 @@ fn main() {
     {
         std::process::exit(ctxmenu::run());
     }
-    let mut startup_delay = 0u64;
-    let mut cli_args: Vec<String> = Vec::new();
-    let mut ctx_args: Vec<std::ffi::OsString> = Vec::new();
-    for arg in std::env::args_os().skip(1) {
-        let raw = arg.clone().into_string();
-        match raw {
-            Ok(text) => {
-                if text == "--minimized" {
-                    start_minimized = true;
-                } else if let Some(v) = text.strip_prefix("--delay=") {
-                    startup_delay = v.parse().unwrap_or(0).clamp(0, 60);
-                } else if text.starts_with("--") {
-                    // Unknown startup flags are for a newer build (an update
-                    // script may relaunch this EXE with arguments it does not
-                    // know); they must never fall into the CLI path and quit
-                    // the tray.
-                } else {
-                    ctx_args.push(std::ffi::OsString::from(text.clone()));
-                    cli_args.push(text);
-                }
-            }
-            Err(raw) => {
-                // Explorer passes arbitrary paths; non-UTF-16-surrogate args
-                // would panic in args(), so only the ctx arm (which converts
-                // losslessly) may carry them.
-                if !raw.as_encoded_bytes().starts_with(b"--") {
-                    ctx_args.push(raw);
-                }
-            }
-        }
-    }
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     // Registry verbs: `ctx copy <fmt> "<path>"` / `ctx rule <id> "<path>"`.
-    // Runs before the single-instance handshake; silent, always exits.
-    if ctx_args.first().is_some_and(|arg| arg == "ctx") {
-        std::process::exit(ctxexec::run_ctx(&ctx_args[1..]));
+    // Runs before startup-flag filtering and the single-instance handshake so
+    // Explorer paths or rule tokens starting with `--` are never stripped.
+    if raw_args.first().is_some_and(|arg| arg == "ctx") {
+        std::process::exit(ctxexec::run_ctx(&raw_args[1..]));
     }
+    let (start_minimized, startup_delay, cli_args) = parse_startup_args(&raw_args);
     if !cli_args.is_empty() {
         let language = config::load(&paths::read_config_path()).config.language;
         apply_language(&language);
@@ -1019,6 +1017,11 @@ unsafe extern "system" fn hidden_proc(
                 settings_ui::refresh_location_status();
                 refresh_update_button();
                 settings_ui::refresh_update_status();
+                // Apply execution-state and panel updates before any modal
+                // dialog can block the UI thread on an unattended machine.
+                apply_stay_awake();
+                refresh_checkboxes();
+                refresh_status();
                 if let Some(error) = selfupdate::take_error() {
                     warn_dialog("", &error);
                 }
@@ -2903,7 +2906,7 @@ fn tray_update_tooltip(lines: &[(u8, String)]) {
     // frees room for the last status line.
     if utf16_len(&text) > 118
         && let Some((first, rest)) = text.split_once('\n')
-        && let Some((_, bare_name)) = first.split_once(" v")
+        && let Some((bare_name, _)) = first.split_once(" v")
     {
         let candidate = format!("{bare_name}\n{rest}");
         if utf16_len(&candidate) <= 118 {
@@ -4204,6 +4207,10 @@ pub(crate) fn timed_nosleep_state() -> Option<(std::time::Duration, bool)> {
 /// merge handles both, so expiry simply restores the previous state.
 pub(crate) fn set_timed_nosleep(seconds: u64, keep_screen: bool) {
     let seconds = seconds.clamp(1, NOSLEEP_TIMED_MAX_SECS);
+    // Any non-panel caller (e.g. CLI `nosleep on --for`) invalidates the
+    // previously highlighted preset chip; panel chip clicks re-arm it right
+    // after calling this function.
+    let prev_chip = TIMED_ARMED_CHIP.swap(0, Ordering::SeqCst);
     *runtime::lock(&NOSLEEP_TIMED) = Some(TimedNosleep {
         until: std::time::Instant::now() + std::time::Duration::from_secs(seconds),
         keep_screen,
@@ -4216,6 +4223,15 @@ pub(crate) fn set_timed_nosleep(seconds: u64, keep_screen: bool) {
             u32::try_from(seconds * 1000).unwrap_or(u32::MAX),
             None,
         );
+        if prev_chip != 0
+            && let Ok(chip) = windows::Win32::UI::WindowsAndMessaging::GetDlgItem(
+                Some(hwnd(&PANEL)),
+                prev_chip as i32,
+            )
+            && !chip.is_invalid()
+        {
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(chip), None, false);
+        }
     }
     apply_stay_awake();
     refresh_status();
@@ -5156,5 +5172,32 @@ mod config_transaction_tests {
         *crate::runtime::lock(&CONFIG_SOURCE) = old_source;
         CONFIG_LOAD_FAILED.store(old_failed, Ordering::SeqCst);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn parse_startup_args_preserves_cli_flags_and_ignores_unknown_tray_flags() {
+        let os = |items: &[&str]| {
+            items
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>()
+        };
+
+        // Unknown `--*` before any subcommand stays ignored (forward-compat).
+        let (min, delay, cli) =
+            parse_startup_args(&os(&["--minimized", "--delay=12", "--future-flag"]));
+        assert!(min);
+        assert_eq!(delay, 12);
+        assert!(cli.is_empty());
+
+        // `--version` and `--help` route to CLI instead of launching the tray.
+        let (_, _, cli) = parse_startup_args(&os(&["--version"]));
+        assert_eq!(cli, vec!["--version"]);
+        let (_, _, cli) = parse_startup_args(&os(&["--help"]));
+        assert_eq!(cli, vec!["--help"]);
+
+        // Flags after a CLI subcommand pass through verbatim.
+        let (_, _, cli) = parse_startup_args(&os(&["nosleep", "on", "--for", "30m", "--screen"]));
+        assert_eq!(cli, vec!["nosleep", "on", "--for", "30m", "--screen"]);
     }
 }

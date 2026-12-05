@@ -51,10 +51,11 @@ fn main() {
             .output()
             && path.status.success()
         {
-            println!(
-                "cargo:rerun-if-changed={}",
-                String::from_utf8_lossy(&path.stdout).trim()
-            );
+            let ref_path = String::from_utf8_lossy(&path.stdout);
+            let ref_path = ref_path.trim();
+            if std::path::Path::new(ref_path).exists() {
+                println!("cargo:rerun-if-changed={ref_path}");
+            }
         }
     }
 

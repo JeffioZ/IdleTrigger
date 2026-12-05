@@ -691,9 +691,15 @@ struct Measured {
 }
 
 fn text_bounds(dc: HDC, font: windows::Win32::Graphics::Gdi::HFONT, text: &str) -> Measured {
+    let mut value: Vec<u16> = text.encode_utf16().collect();
+    if value.is_empty() {
+        return Measured {
+            width: 0,
+            height: 0,
+        };
+    }
     unsafe {
         let old = SelectObject(dc, HGDIOBJ(font.0));
-        let mut value: Vec<u16> = text.encode_utf16().collect();
         let mut bounds = windows::Win32::Foundation::RECT::default();
         let _ = DrawTextW(dc, &mut value, &mut bounds, DT_CALCRECT | DT_SINGLELINE);
         SelectObject(dc, old);
@@ -814,7 +820,9 @@ fn render_surface(dpi: u32, dark: bool, on: bool, symbol: &str, text: &str) -> O
             let old_font = SelectObject(dc, HGDIOBJ(font.0));
             SetTextColor(dc, COLORREF(color));
             let mut value: Vec<u16> = line.encode_utf16().collect();
-            let _ = DrawTextW(dc, &mut value, &mut box_, DT_CENTER | DT_SINGLELINE);
+            if !value.is_empty() {
+                let _ = DrawTextW(dc, &mut value, &mut box_, DT_CENTER | DT_SINGLELINE);
+            }
             SelectObject(dc, old_font);
             top = box_.bottom + gap;
         }

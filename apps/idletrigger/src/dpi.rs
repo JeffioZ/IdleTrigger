@@ -523,11 +523,12 @@ unsafe extern "system" fn window_proc(
                 frame.right = frame.right.max(width);
                 frame.bottom = frame.bottom.max(height);
             }
-            let _ = AdjustWindowRectEx(
+            let _ = AdjustWindowRectExForDpi(
                 &mut frame,
                 WINDOW_STYLE(GetWindowLongW(hwnd, GWL_STYLE) as u32),
                 false,
                 WINDOW_EX_STYLE(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32),
+                state.dpi.get(),
             );
             let _ = SetWindowPos(
                 hwnd,
