@@ -8,8 +8,8 @@ IdleTrigger 使用 Rust 1.88+（见 workspace `rust-version`）、原生 Win32 �
 
 | Path | Responsibility / 职责 |
 | --- | --- |
-| `apps/idletrigger/src/main.rs` | Event loop, panel, tray, and power state / 事件循环、面板、托盘与电源状态 |
-| `runtime.rs` | Config snapshots, serialized saves and validated reloads, logging / 配置快照、串行保存、校验重载与日志 |
+| `apps/idletrigger/src/main.rs`, `tray.rs` | Event loop, panel, tray, and power state / 事件循环、面板、托盘与电源状态 |
+| `runtime.rs`, `paths.rs` | Config snapshots, serialized saves/validated reloads, logging, and AppData path migration / 配置快照、串行保存与校验重载、日志及 AppData 路径迁移 |
 | `automation.rs`, `idle_monitor.rs` | Rule evaluation and idle clock / 规则计算与空闲时钟 |
 | `kit/` | Window shell, control creation, declarative page specs, flow layout, fonts, and live-window registry / 窗口壳、控件创建、声明式页面、流式布局、字体与活窗口注册表 |
 | `settings_ui.rs`, `settings_pages.rs`, `settings_model.rs` | Settings window, page specifications, and independent draft/validation/merge model / 设置窗口、页面规格与独立的草稿、校验、合并模型 |
@@ -17,8 +17,9 @@ IdleTrigger 使用 Rust 1.88+（见 workspace `rust-version`）、原生 Win32 �
 | `panel_controls.rs`, `warning.rs`, `popups.rs` | Panel control specs, idle warnings, action countdowns, and lock-key notices / 面板控件规格、空闲预警、动作倒计时与锁定键提示 |
 | `ctx_ui.rs`, `ctxmenu.rs`, `ctxexec.rs` | Context-menu manager, current-user registration and Shell selection host, command expansion / 右键管理窗口、当前用户注册与 Shell 选择宿主、命令展开 |
 | `paint.rs`, `nativeform.rs`, `choice.rs`, `list_style.rs`, `dpi.rs`, `viewport.rs`, `accessibility.rs`, `tooltips.rs` | Shared native controls and accessibility / 共享原生控件及辅助功能 |
-| `theme*.rs`, `iplocate.rs`, `gpu_activity.rs`, `display.rs` | Themes and platform detection / 主题及平台检测 |
+| `theme*.rs`, `display_recovery.rs`, `iplocate.rs`, `gpu_activity.rs`, `display.rs` | Themes, display recovery, and platform detection / 主题、显示拓扑恢复及平台检测 |
 | `appearance.rs`, `background_io.rs` | Wallpaper/pointer application and restore; bounded read-only preparation / 壁纸与指针应用、恢复，以及有等待上限的只读准备工作 |
+| `net.rs`, `reg.rs` | Shared WinHTTP session/download transport and 64-bit registry reads / 共享 WinHTTP 会话与下载传输、显式 64 位注册表读取 |
 | `system.rs`, `single_instance.rs`, `ipc.rs` | System actions, instance ownership, CLI and named-pipe IPC / 系统操作、单实例、CLI 与命名管道通信 |
 | `selfupdate.rs` | GitHub-Releases self-update (check, verify, replace, restart) / 基于 GitHub Releases 的自更新（检查、校验、替换与重启） |
 | `crates/core/` | Config, rules, TOML document edits, locales / 配置、规则、TOML 编辑与文案 |
@@ -117,10 +118,11 @@ Only devtools builds recognize these switches, all requiring `IDLETRIGGER_DEVTOO
 | `IDLETRIGGER_DEVTOOLS_ACTION_WARNING=1` | Automation action countdown preview / 自动任务动作倒计时预览 |
 | `IDLETRIGGER_DEVTOOLS_IDLE_MONITOR_SECONDS=10..600` | Temporary test timeout / 临时测试时长 |
 | `IDLETRIGGER_DEVTOOLS_UPDATE_PREVIEW=1` | Self-update UI preview (9.9.9, no network) / 自更新界面预览（不联网） |
+| `IDLETRIGGER_DEVTOOLS_APPDATA=<dir>` | Override the data folder with AppData naming and rehearse one-time migration (use a disposable directory) / 指定数据目录以走 AppData 命名并演练一次性迁移（请用临时目录） |
 
-Other switches are defined in `devtools.rs`. Window-DC/BitBlt captures do not prove physical mouse interaction or desktop compositing. Native-message tests cover control states; real input, high contrast, text scaling, mixed-DPI monitors, resume, and actual system actions require a suitable Windows test environment.
+For convenience, `pwsh -NoProfile -File build/run-devtools.ps1` launches the diagnostic EXE with switches such as `-Preview`, `-Log`, `-AppData`, `-Capture`, and `-Extra`. Other switches are defined in `devtools.rs`. Window-DC/BitBlt captures do not prove physical mouse interaction or desktop compositing. Native-message tests cover control states; real input, high contrast, text scaling, mixed-DPI monitors, resume, and actual system actions require a suitable Windows test environment.
 
-其他开关见 `devtools.rs`。窗口 DC/BitBlt 捕获不能证明真实鼠标及桌面合成效果。原生消息测试覆盖控件状态；真实输入、高对比、文本缩放、混合 DPI、恢复及实际系统操作需在合适的 Windows 环境验证。
+日常可通过 `pwsh -NoProfile -File build/run-devtools.ps1` 传入 `-Preview`、`-Log`、`-AppData`、`-Capture`、`-Extra` 等参数启动诊断 EXE；其他开关见 `devtools.rs`。窗口 DC/BitBlt 捕获不能证明真实鼠标及桌面合成效果。原生消息测试覆盖控件状态；真实输入、高对比、文本缩放、混合 DPI、恢复及实际系统操作需在合适的 Windows 环境验证。
 
 The current capture sequence covers the panel, five settings pages, the task manager and editor, a choice popup, and the context-menu manager. Curated documentation PNGs live in `docs/images/` and are indexed in [Screenshots](screenshots.md); temporary BMPs remain beside the diagnostic EXE. Refresh documentation images when the visible UI changes, without treating a screenshot refresh as a full regression run.
 

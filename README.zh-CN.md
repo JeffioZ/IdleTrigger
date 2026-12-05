@@ -22,8 +22,6 @@
 
 </div>
 
-> **版本要求：** 资源管理器右键增强（含多选路径复制和自定义规则）需要 **v2.6.0 及以上版本**。
-
 ## 🪟 原生控制面板
 
 <p align="center"><sub>适配 Windows 深浅色与显示器 DPI。<br>
@@ -64,18 +62,20 @@
 ## 🚀 三步开始
 
 1. 大多数电脑下载 **x64**；32 位 Windows 下载 **x86**。
-2. 将 EXE 放入准备长期保留的可写目录，然后运行。
+2. 将 EXE 放入准备长期保留的可写目录（用于原地自动更新），然后运行。
 3. 左键 IdleTrigger 托盘图标，完成常用设置。
 
 ## 📚 文档
 
 | | 说明 |
 | --- | --- |
+| 📖 | [使用指南](docs/user-guide.md)——功能说明、自动任务、右键增强与命令行用法 |
 | 📝 | [配置参考](IdleTrigger.example.toml)——所有 TOML 字段的中英文说明 |
-| 🗂️ | [文档索引](docs/README.md)——使用、开发与发布说明 |
+| 🛠️ | [开发指南](docs/development.md)——架构说明、构建验证与诊断开关 |
 | 🔒 | [隐私说明](docs/privacy.md)——仅有的两项联网行为，以及留在本机的数据 |
+| 🗂️ | [文档索引](docs/README.md)——全部文档、界面截图与发布清单 |
 
-自动任务、配置和命令行用法见[使用指南](docs/user-guide.md)；构建与验证见[开发指南](docs/development.md)。本地统一执行 `pwsh -NoProfile -File build/build.ps1`，运行产物为 `dist/IdleTrigger-x64.exe`；双架构加 `-Architecture all`。`target/` 仅为构建缓存，不作为日常运行目录。
+本地构建：统一执行 `pwsh -NoProfile -File build/build.ps1`，运行产物为 `dist/IdleTrigger-x64.exe`；双架构加 `-Architecture all`。`target/` 仅为构建缓存，不作为日常运行目录。
 
 ## 🤝 致谢
 

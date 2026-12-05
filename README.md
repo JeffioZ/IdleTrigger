@@ -22,8 +22,6 @@
 
 </div>
 
-> **Version requirement:** Explorer context-menu enhancements, including multi-selection path copying and custom rules, require **v2.6.0 or later**.
-
 ## 🪟 Native Control Panel
 
 <p align="center"><sub>Adapts to Windows light/dark mode and display DPI.<br>
@@ -64,20 +62,20 @@ See the [screenshot gallery](docs/screenshots.md) for the panel and context-menu
 ## 🚀 Get Started
 
 1. Download **x64** for most PCs, or **x86** for 32-bit Windows.
-2. Put the EXE in a writable folder you intend to keep, then run it.
+2. Put the EXE in a writable folder you intend to keep (for in-place self-updates), then run it.
 3. Left-click the IdleTrigger tray icon and choose your settings.
 
 ## 📚 Documentation
 
 | | Read this |
 | --- | --- |
+| 📖 | [User guide](docs/user-guide.md) — features, automatic tasks, context menu, and CLI |
 | 📝 | [Configuration reference](IdleTrigger.example.toml) — every TOML field in English and Chinese |
-| 🗂️ | [Documentation index](docs/README.md) — usage, development, and releases |
+| 🛠️ | [Development guide](docs/development.md) — architecture, builds, verification, and diagnostics |
 | 🔒 | [Privacy statement](docs/privacy.md) — the only two network features and what stays on your PC |
+| 🗂️ | [Documentation index](docs/README.md) — full doc list, screenshots, and release checklist |
 
-See the [user guide](docs/user-guide.md) for features and command-line usage,
-or the [development guide](docs/development.md) to build and verify the app.
-Use `pwsh -NoProfile -File build/build.ps1` for local builds and run `dist/IdleTrigger-x64.exe`; add `-Architecture all` for both architectures. `target/` is the Cargo cache, not the normal run directory.
+Local builds: run `pwsh -NoProfile -File build/build.ps1` and launch `dist/IdleTrigger-x64.exe`; add `-Architecture all` for both architectures. `target/` is the Cargo cache, not the normal run directory.
 
 ## 🤝 Credits
 

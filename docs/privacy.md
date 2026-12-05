@@ -14,9 +14,9 @@ Only two features ever touch the network, and both contact public services direc
 
 - **自动更新检查**（默认开启，`update_check_enabled`）：打开控制面板时获取本项目的 GitHub 发布 feed，也可从托盘菜单与设置手动检查；确认更新后从 GitHub 下载新 EXE 并做 SHA-256 校验。如需纯手动更新，可在设置中关闭自动检查。
 
-- **Sunrise/sunset IP location** (off by default, `theme_ip_location_enabled`): when enabled, queries `https://ipwho.is/` once to estimate the city used for sunrise and sunset times. A successful result is cached in memory for 24 hours and never written to the config file; failures retry after 30 minutes. When off or unavailable, scheduling falls back to the Windows timezone, then UTC offset, then your configured default coordinates.
+- **Sunrise/sunset IP location** (off by default, `theme_ip_location_enabled`): when enabled, queries `https://ipwho.is/` once to estimate the city used for sunrise and sunset times. A successful result is cached in memory for 24 hours and never written to the config file; failures retry after 30 minutes. When off or unavailable, scheduling falls back to the Windows timezone, then UTC offset, then the built-in default location.
 
-- **日出日落 IP 定位**（默认关闭，`theme_ip_location_enabled`）：启用后请求一次 `https://ipwho.is/`，估算用于计算日出日落的城市；成功结果仅在内存缓存 24 小时，绝不写入配置文件；失败 30 分钟后重试。关闭或不可用时，依次回退到 Windows 时区、UTC 偏移和配置的默认位置。
+- **日出日落 IP 定位**（默认关闭，`theme_ip_location_enabled`）：启用后请求一次 `https://ipwho.is/`，估算用于计算日出日落的城市；成功结果仅在内存缓存 24 小时，绝不写入配置文件；失败 30 分钟后重试。关闭或不可用时，依次回退到 Windows 时区、UTC 偏移和内置默认位置。
 
 Those services see what any HTTPS request from your PC reveals — your IP address and standard request headers. IdleTrigger sends nothing else: no identifiers, no diagnostics, no content from your files.
 

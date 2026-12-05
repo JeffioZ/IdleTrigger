@@ -12,6 +12,8 @@
 *.md    text eol=lf
 *.json  text eol=lf
 *.toml  text eol=lf
+# Embedded via include_str! as the config.toml template; keep CRLF so Windows 10 1607-1803 Notepad reads generated configs cleanly.
+IdleTrigger.example.toml text eol=crlf
 *.xml   text eol=lf
 *.yml   text eol=lf
 *.lock  text eol=lf

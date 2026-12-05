@@ -16,15 +16,24 @@ param(
     [int]$StepMs = 0,
     # 在第 N 步截图后冻结序列（供手工交互）
     [int]$StopAfter = 0,
-    # 额外变量，形如 -Extra IDLETRIGGER_DEVTOOLS_THEME=dark,WARNING_PREVIEW=1
+    # 额外变量，形如 -Extra IDLETRIGGER_DEVTOOLS_THEME=dark,IDLETRIGGER_DEVTOOLS_WARNING_PREVIEW=1
     [string[]]$Extra = @()
 )
 
+$ErrorActionPreference = 'Stop'
+
 $repo = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $repo 'target\x86_64-pc-windows-msvc\release\IdleTrigger.exe'
-if (-not (Test-Path $exe)) {
+if (-not (Test-Path -LiteralPath $exe)) {
     Write-Host "诊断 EXE 不存在：$exe" -ForegroundColor Red
     Write-Host '先构建：cargo build --locked --release --features devtools --target x86_64-pc-windows-msvc'
+    exit 1
+}
+
+$exeText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+if (-not $exeText.Contains('IDLETRIGGER_DEVTOOLS')) {
+    Write-Host "当前 EXE 不含 devtools 诊断特性（可能刚执行过普通 release 构建）：$exe" -ForegroundColor Red
+    Write-Host '请重新构建诊断版：cargo build --locked --release --features devtools --target x86_64-pc-windows-msvc'
     exit 1
 }
 
@@ -37,7 +46,11 @@ if ($StepMs -gt 0) { $env:IDLETRIGGER_DEVTOOLS_CAPTURE_STEP_MS = "$StepMs" }
 if ($StopAfter -gt 0) { $env:IDLETRIGGER_DEVTOOLS_CAPTURE_STOP_AFTER = "$StopAfter" }
 foreach ($pair in $Extra) {
     $kv = $pair -split '=', 2
-    if ($kv.Length -eq 2) { Set-Item -Path "Env:$($kv[0])" -Value $kv[1] }
+    if ($kv.Length -ne 2 -or [string]::IsNullOrWhiteSpace($kv[0])) {
+        Write-Host "无效的 -Extra 参数（期望 KEY=VALUE）：$pair" -ForegroundColor Red
+        exit 1
+    }
+    Set-Item -Path "Env:$($kv[0])" -Value $kv[1]
 }
 
 $dataNote = if ($AppData) { "数据目录：$AppData" } else { '数据：EXE 旁旧模式（target\...\release\IdleTrigger.toml）' }
