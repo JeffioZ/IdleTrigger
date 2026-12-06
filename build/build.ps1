@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('x64', 'x86', 'all')]
-    [string]$Architecture = 'x64'
+    [string]$Architecture = 'x64',
+    [switch]$Fast
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,18 +28,28 @@ try {
         throw "Cannot acquire the build lock. Another build may be running; retry after it finishes. $($_.Exception.Message)"
     }
     New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+    $profileDir = if ($Fast) { 'release-fast' } else { 'release' }
+    $cargoArgs = if ($Fast) {
+        @('build', '--locked', '--profile', 'release-fast')
+    } else {
+        @('build', '--locked', '--release')
+    }
     foreach ($arch in $architectures) {
         $targetTriple = if ($arch -eq 'x64') { 'x86_64-pc-windows-msvc' } else { 'i686-pc-windows-msvc' }
-        # Ignore per-tool target-directory overrides for this build entry point.
-        & cargo build --locked --release --target $targetTriple --target-dir $cacheDir
-        if ($LASTEXITCODE -ne 0) {
-            throw "Cargo build failed for $arch (exit $LASTEXITCODE). Executables in dist were not replaced."
-        }
+        $cargoArgs += @('--target', $targetTriple)
+    }
+    # Ignore per-tool target-directory overrides for this build entry point.
+    # Passing all requested targets to one cargo invocation lets Cargo build
+    # x64 and x86 concurrently while sharing host build-script/proc-macro work.
+    $cargoArgs += @('--target-dir', $cacheDir)
+    & cargo @cargoArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "Cargo build failed for $Architecture (exit $LASTEXITCODE). Executables in dist were not replaced."
     }
     # Stage complete files on the destination volume before changing either EXE.
     foreach ($arch in $architectures) {
         $targetTriple = if ($arch -eq 'x64') { 'x86_64-pc-windows-msvc' } else { 'i686-pc-windows-msvc' }
-        $source = Join-Path $cacheDir "$targetTriple/release/IdleTrigger.exe"
+        $source = Join-Path $cacheDir "$targetTriple/$profileDir/IdleTrigger.exe"
         $destination = Join-Path $outputDir "IdleTrigger-$arch.exe"
         $entry = [pscustomobject]@{
             Destination = $destination
@@ -78,7 +89,11 @@ try {
         if ([IO.File]::Exists($entry.Backup)) {
             Remove-Item -LiteralPath $entry.Backup -ErrorAction Continue
         }
-        Write-Output "Built: $($entry.Destination)"
+        if ($Fast) {
+            Write-Output "Built (fast dev, not for release): $($entry.Destination)"
+        } else {
+            Write-Output "Built: $($entry.Destination)"
+        }
     }
 } finally {
     try {

@@ -62,8 +62,18 @@ windows = { version = "0.101.0", default-features = false, features = [
 ] }
 
 # Release profile tuned for a small self-contained EXE.
+# ThinLTO with codegen-units = 1 keeps binary size close to fat LTO
+# while cutting rebuild and CI build times substantially.
 [profile.release]
 opt-level = "z"
-lto = true
+lto = "thin"
 codegen-units = 1
 strip = true
+
+# Fast local iteration profile (invoked via `build/build.ps1 -Fast`).
+# Never used by CI or official releases.
+[profile.release-fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
