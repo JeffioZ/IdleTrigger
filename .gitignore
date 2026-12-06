@@ -9,11 +9,14 @@
 /update/
 IdleTrigger.exe.old
 IdleTrigger.exe.new
+IdleTrigger-*.exe.old
+IdleTrigger-*.exe.new
+.idletrigger-update-probe*
 
 # Devtools capture output (lands next to the EXE)
 IdleTrigger-*-capture.bmp
 
-# Runtime config and logs generated next to the EXE
+# Runtime config and logs generated next to the EXE (legacy and portable names)
 IdleTrigger.toml
 IdleTrigger.toml.bak
 IdleTrigger.state.json
@@ -21,9 +24,18 @@ IdleTrigger.state.json.corrupt-*
 IdleTrigger.log
 IdleTrigger.log.*
 IdleTrigger-panic.txt
+config.toml
+config.toml.bak
+state.json
+state.json.corrupt-*
+app.log
+app.log.*
+panic.txt
 # save_candidate writes .{file}-{pid}.tmp (config + state); the screenshot
 # pattern predates the current BMP capture path but stays harmless.
 .IdleTrigger*.tmp
+.config.toml*.tmp
+.state*.tmp
 .IdleTrigger-screenshot-*.png.tmp
 
 # Local diagnostic/scratch folders (screenshots land wherever the EXE runs)

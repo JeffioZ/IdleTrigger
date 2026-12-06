@@ -1406,7 +1406,7 @@ fn settings_field_wells_paint_on_screen() {
         SelectObject(mem, old);
         let _ = DeleteObject(HGDIOBJ(bitmap.0));
         let _ = DeleteDC(mem);
-        let _ = ReleaseDC(Some(settings), screen);
+        let _ = ReleaseDC(None, screen);
         assert!(ok, "screen readback failed");
         assert!(ring_seen, "timeout field lost its border on screen");
         assert!(inset_seen, "timeout field lost its inset well on screen");

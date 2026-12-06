@@ -6,8 +6,8 @@ pub fn version_parts(version: &str) -> [u16; 4] {
         .next()
         .unwrap_or("");
     let mut parts = [0; 4];
-    if !core.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-        return parts; // Named development builds, e.g. "ci".
+    if core.is_empty() || !core.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        return parts; // Named development builds or git SHAs, e.g. "ci", "80a50a9".
     }
     for (index, value) in core.split('.').take(4).enumerate() {
         parts[index] = value
