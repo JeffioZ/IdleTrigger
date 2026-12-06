@@ -118,18 +118,7 @@ pub fn refresh_text_scale() {
         crate::warning::hwnd_of_warning(),
         crate::hwnd(&crate::ACTION_WARN_HWND),
     ];
-    {
-        use crate::kit::registry::Kind;
-        windows.extend(
-            [Kind::Settings, Kind::ContextRules, Kind::Automation]
-                .map(crate::kit::registry::hwnd_of)
-                .into_iter()
-                .flatten(),
-        );
-    }
-    windows.extend(crate::kit::registry::hwnd_of(
-        crate::kit::registry::Kind::ProcessPicker,
-    ));
+    windows.extend(crate::kit::registry::live_windows());
     for window in windows {
         if !window.is_invalid() {
             unsafe {

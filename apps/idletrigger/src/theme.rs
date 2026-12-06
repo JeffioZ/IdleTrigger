@@ -398,22 +398,10 @@ fn apply_to_all_with_force(force: bool) {
         crate::hwnd(&crate::ACTION_WARN_HWND),
         crate::hwnd(&crate::LOCK_NOTIFY_HWND),
     ];
-    // Form windows via the kit registry (settings, ctx), then the
-    // automation family: manager, editor pane, picker. The editor is a
-    // manager child, not a registry window.
-    {
-        use crate::kit::registry::Kind;
-        windows.extend(
-            [Kind::Settings, Kind::ContextRules, Kind::Automation]
-                .map(crate::kit::registry::hwnd_of)
-                .into_iter()
-                .flatten(),
-        );
-    }
+    // Top-level form windows via the kit registry, plus the embedded
+    // automation editor pane (a manager child, not a registry window).
+    windows.extend(crate::kit::registry::live_windows());
     windows.push(crate::automation_ui::editor_hwnd());
-    windows.extend(crate::kit::registry::hwnd_of(
-        crate::kit::registry::Kind::ProcessPicker,
-    ));
     windows.retain(|hwnd| unsafe {
         !hwnd.is_invalid()
             && IsWindow(Some(*hwnd)).as_bool()

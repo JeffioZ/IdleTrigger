@@ -71,6 +71,13 @@ fn live_entries() -> Vec<(Kind, HWND)> {
         .collect()
 }
 
+/// Every currently alive top-level form window registered with `kit::form`.
+/// Callers broadcasting cross-window updates (theme refresh, text-scale
+/// cascades) use this instead of hardcoding a list of `Kind` variants.
+pub fn live_windows() -> Vec<HWND> {
+    live_entries().into_iter().map(|(_, hwnd)| hwnd).collect()
+}
+
 /// The HWND for one window kind, if it is still alive.
 pub fn hwnd_of(kind: Kind) -> Option<HWND> {
     live_entries()
