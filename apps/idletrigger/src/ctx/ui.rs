@@ -636,10 +636,10 @@ fn refresh_options() {
         }),
     );
     let classic = matches!(
-        crate::ctxmenu::classic_state(),
-        crate::ctxmenu::ClassicState::ByUs
-            | crate::ctxmenu::ClassicState::ByOther
-            | crate::ctxmenu::ClassicState::Legacy
+        crate::ctx::menu::classic_state(),
+        crate::ctx::menu::ClassicState::ByUs
+            | crate::ctx::menu::ClassicState::ByOther
+            | crate::ctx::menu::ClassicState::Legacy
     );
     for (id, checked) in [
         (ID_GROUPED, config.ctx_menu_grouped),
@@ -711,7 +711,7 @@ fn classic_busy() -> bool {
 /// One-line coexistence warning naming detected third-party menu managers;
 /// empty when none was found (no notice is shown at all then).
 fn conflict_text() -> String {
-    let hits = crate::ctxmenu::detect_conflicts();
+    let hits = crate::ctx::menu::detect_conflicts();
     if hits.is_empty() {
         return String::new();
     }
@@ -735,14 +735,14 @@ fn on_win11_classic_switch(hwnd: HWND) {
     if CLASSIC_BUSY.load(Ordering::SeqCst) || !crate::system::is_windows_11() {
         return;
     }
-    let state = crate::ctxmenu::classic_state();
-    if state == crate::ctxmenu::ClassicState::Unavailable {
+    let state = crate::ctx::menu::classic_state();
+    if state == crate::ctx::menu::ClassicState::Unavailable {
         crate::warn_dialog("", &crate::t_pub("ctx_registry_failed"));
-        crate::settings_ui::sync_ctx_options();
+        crate::settings::ui::sync_ctx_options();
         refresh_config_state();
         return;
     }
-    let enable = state == crate::ctxmenu::ClassicState::Off;
+    let enable = state == crate::ctx::menu::ClassicState::Off;
     let prompt = if enable {
         crate::t_pub("ctx_win11_confirm_on")
     } else {
@@ -759,13 +759,13 @@ fn on_win11_classic_switch(hwnd: HWND) {
         )
     };
     if answer != IDYES {
-        crate::settings_ui::sync_ctx_options();
+        crate::settings::ui::sync_ctx_options();
         refresh_config_state();
         return;
     }
-    if let Err(err) = crate::ctxmenu::set_classic(enable) {
+    if let Err(err) = crate::ctx::menu::set_classic(enable) {
         crate::warn_dialog("", &crate::t_args("ctx_classic_failed", &[&err]));
-        crate::settings_ui::sync_ctx_options();
+        crate::settings::ui::sync_ctx_options();
         refresh_config_state();
         return;
     }
@@ -777,7 +777,7 @@ fn on_win11_classic_switch(hwnd: HWND) {
     let worker = std::thread::Builder::new()
         .name("explorer-restart".into())
         .spawn(|| {
-            let result = std::panic::catch_unwind(crate::ctxmenu::restart_explorer)
+            let result = std::panic::catch_unwind(crate::ctx::menu::restart_explorer)
                 .unwrap_or_else(|_| Err(crate::t_pub("ctx_restart_failed")));
             *crate::runtime::lock(&CLASSIC_RESULT) = Some(result);
             unsafe {
@@ -796,7 +796,7 @@ fn on_win11_classic_switch(hwnd: HWND) {
             crate::warn_dialog("", &crate::t_pub("ctx_restart_failed"));
         }
     }
-    crate::settings_ui::sync_ctx_options();
+    crate::settings::ui::sync_ctx_options();
     refresh_config_state();
 }
 
@@ -820,8 +820,8 @@ fn change_option(id: usize) {
     if let Err(error) = result {
         crate::warn_dialog("", &error);
     } else {
-        crate::ctxmenu::sync("context-options");
-        crate::settings_ui::sync_ctx_options();
+        crate::ctx::menu::sync("context-options");
+        crate::settings::ui::sync_ctx_options();
         if matches!(id, ID_GROUPED | ID_COPY) {
             crate::start_switch_animation(get_dlg_item(mgr(), id), before, !before);
         }
@@ -1059,14 +1059,14 @@ fn refresh_manager_status() {
     unsafe {
         let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(control), None, true);
     }
-    let key = if crate::ctxmenu::registration_blocked() {
+    let key = if crate::ctx::menu::registration_blocked() {
         "ctx_status_config_error"
     } else if !crate::cfg_map(|c| c.ctx_menu_enabled) {
         "ctx_manager_disabled"
-    } else if !crate::ctxmenu::registration_healthy() {
+    } else if !crate::ctx::menu::registration_healthy() {
         "ctx_manager_drift"
     } else if crate::system::is_windows_11()
-        && crate::ctxmenu::classic_state() == crate::ctxmenu::ClassicState::Off
+        && crate::ctx::menu::classic_state() == crate::ctx::menu::ClassicState::Off
     {
         "ctx_manager_ready_more"
     } else {
@@ -1097,7 +1097,7 @@ pub fn refresh_config_state() {
     }
     let _dpi = crate::dpi::Scope::window(window);
     if crate::runtime::lock(&DRAFT).is_none()
-        && *crate::runtime::lock(&DISPLAYED) != *crate::runtime::lock(&crate::ctxexec::CTX_RULES)
+        && *crate::runtime::lock(&DISPLAYED) != *crate::runtime::lock(&crate::ctx::exec::CTX_RULES)
     {
         let selected = selected_index().and_then(|index| {
             crate::runtime::lock(&DISPLAYED)
@@ -1666,8 +1666,8 @@ unsafe extern "system" fn mgr_proc(
                             {
                                 crate::warn_dialog("", &err);
                             } else {
-                                crate::ctxmenu::sync("rule-manager");
-                                crate::settings_ui::sync_ctx_options();
+                                crate::ctx::menu::sync("rule-manager");
+                                crate::settings::ui::sync_ctx_options();
                                 crate::start_switch_animation(
                                     get_dlg_item(hwnd, ID_MASTER),
                                     before,
@@ -1741,8 +1741,8 @@ unsafe extern "system" fn mgr_proc(
                             LRESULT(0)
                         }
                         ID_REPAIR if code == BN_CLICKED as usize => {
-                            crate::ctxmenu::sync("repair");
-                            if !crate::ctxmenu::registration_healthy() {
+                            crate::ctx::menu::sync("repair");
+                            if !crate::ctx::menu::registration_healthy() {
                                 crate::warn_dialog("", &crate::t_pub("ctx_registry_failed"));
                             }
                             refresh_manager_status();
@@ -2428,10 +2428,10 @@ unsafe fn draw_item_impl(
                 crate::cfg_map(|c| c.ctx_copy_enabled)
             } else if id == ID_CLASSIC {
                 matches!(
-                    crate::ctxmenu::classic_state(),
-                    crate::ctxmenu::ClassicState::ByUs
-                        | crate::ctxmenu::ClassicState::ByOther
-                        | crate::ctxmenu::ClassicState::Legacy
+                    crate::ctx::menu::classic_state(),
+                    crate::ctx::menu::ClassicState::ByUs
+                        | crate::ctx::menu::ClassicState::ByOther
+                        | crate::ctx::menu::ClassicState::Legacy
                 )
             } else {
                 RULE_ENABLED.load(Ordering::SeqCst)
@@ -2538,7 +2538,7 @@ fn row_text(rule: &core_ctx::CtxRule) -> String {
 }
 
 fn refresh_list() {
-    *crate::runtime::lock(&DISPLAYED) = crate::runtime::lock(&crate::ctxexec::CTX_RULES).clone();
+    *crate::runtime::lock(&DISPLAYED) = crate::runtime::lock(&crate::ctx::exec::CTX_RULES).clone();
     render_list();
 }
 
@@ -2808,7 +2808,7 @@ fn refresh_form_buttons() {
         Some(rule) => is_new || draft_from_form() != *rule,
     };
     let stale =
-        *crate::runtime::lock(&DISPLAYED) != *crate::runtime::lock(&crate::ctxexec::CTX_RULES);
+        *crate::runtime::lock(&DISPLAYED) != *crate::runtime::lock(&crate::ctx::exec::CTX_RULES);
     let title_key = if stale {
         "ctx_form_stale_title"
     } else if is_new {
@@ -3242,7 +3242,7 @@ mod tests {
             let mut child = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "ctx_ui::tests::manager_dirty_state_navigation_and_text_are_lossless",
+                    "ctx::ui::tests::manager_dirty_state_navigation_and_text_are_lossless",
                     "--nocapture",
                 ])
                 .env(CHILD, "1")
@@ -3283,7 +3283,7 @@ mod tests {
             args: "\"%1\"".into(),
             ..Default::default()
         };
-        *crate::runtime::lock(&crate::ctxexec::CTX_RULES) = vec![rule.clone()];
+        *crate::runtime::lock(&crate::ctx::exec::CTX_RULES) = vec![rule.clone()];
         refresh_list();
         select_index(0);
         select_view(VIEW_LIST);
@@ -3341,7 +3341,7 @@ mod tests {
         );
         refresh_form_buttons();
         assert!(!is_shown(FIELD_SELECTION));
-        crate::runtime::lock(&crate::ctxexec::CTX_RULES)[0].title = "External edit".into();
+        crate::runtime::lock(&crate::ctx::exec::CTX_RULES)[0].title = "External edit".into();
         refresh_config_state();
         assert_eq!(text_of(mgr(), ID_TITLE_E), "A");
         assert_eq!(*crate::runtime::lock(&DRAFT), Some(rule));
@@ -3368,7 +3368,7 @@ mod tests {
             separator: true,
             ..Default::default()
         };
-        crate::runtime::lock(&crate::ctxexec::CTX_RULES).push(separator);
+        crate::runtime::lock(&crate::ctx::exec::CTX_RULES).push(separator);
         refresh_list();
         select_index(1);
         assert_eq!(default_button(mgr()), Some(get_dlg_item(mgr(), ID_ADD)));

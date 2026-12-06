@@ -9,7 +9,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use crate::appearance::{self, RestoreSides};
-use crate::settings_model::AppearanceChanges;
+use crate::settings::model::AppearanceChanges;
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_DWORD, RegCloseKey, RegOpenKeyExW,
@@ -760,7 +760,7 @@ fn tick() {
     }
     drop(operation);
     if !crate::EXITING.load(Ordering::SeqCst) && (!matches_target || ran_recovery) {
-        crate::theme_repair::notify_theme_changed();
+        crate::theme::repair::notify_theme_changed();
     }
 }
 
@@ -824,7 +824,7 @@ fn run_request(request: Request) -> Completion {
         Request::Switch(dark) => {
             let result = set_manual_override(dark);
             if result.is_ok() {
-                crate::theme_repair::notify_theme_changed();
+                crate::theme::repair::notify_theme_changed();
             }
             Completion::Switch(result)
         }
@@ -847,14 +847,14 @@ fn run_request(request: Request) -> Completion {
         Request::Repair => {
             let operation = crate::runtime::lock(&THEME_OPERATION);
             let _baseline = RepairBaseline::begin();
-            let result = if crate::theme_repair::full_dwm_refresh_available() {
-                crate::theme_repair::refresh_dwm_colorization().map_err(|e| e.to_string())
+            let result = if crate::theme::repair::full_dwm_refresh_available() {
+                crate::theme::repair::refresh_dwm_colorization().map_err(|e| e.to_string())
             } else {
                 Ok(())
             };
             crate::display_recovery::manual_repair_completed();
             drop(operation);
-            crate::theme_repair::notify_theme_changed();
+            crate::theme::repair::notify_theme_changed();
             Completion::Repair(result)
         }
     }

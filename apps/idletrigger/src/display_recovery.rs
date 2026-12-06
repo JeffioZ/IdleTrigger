@@ -22,7 +22,7 @@ pub fn generation() -> u64 {
 pub fn environment_changed(display: bool, resume: bool) {
     EVENTS.fetch_or(display as u32 | ((resume as u32) << 1), Ordering::SeqCst);
     changed();
-    crate::theme_engine::wake();
+    crate::theme::engine::wake();
 }
 pub fn pending() -> bool {
     EVENTS.load(Ordering::SeqCst) != 0
@@ -190,10 +190,10 @@ pub fn finish(prepared: Prepared, switched: bool) {
         && history
             .1
             .is_none_or(|time| time.elapsed() >= Duration::from_secs(30))
-        && crate::theme_repair::full_dwm_refresh_available()
+        && crate::theme::repair::full_dwm_refresh_available()
     {
         history.1 = Some(Instant::now());
-        let result = crate::theme_repair::refresh_dwm_colorization();
+        let result = crate::theme::repair::refresh_dwm_colorization();
         // Even a partially failed theme-file apply may have reset native styles.
         crate::request_theme_repair_refresh();
         if let Err(error) = result {

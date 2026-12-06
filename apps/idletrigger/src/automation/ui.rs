@@ -18,7 +18,7 @@ use windows::core::PCWSTR;
 
 use windows::Win32::Graphics::Gdi::HDC;
 
-use crate::automation_rules::*;
+use crate::automation::rules::*;
 use crate::choice::ChoiceItem;
 use crate::{t_pub, theme};
 
@@ -634,8 +634,8 @@ pub fn default_button(window: HWND) -> Option<HWND> {
             return Some(get_dlg_item(ed, ED_SAVE));
         }
     }
-    let id = if window.0 as isize == crate::automation_picker::picker_hwnd().0 as isize {
-        crate::automation_picker::PK_CONFIRM
+    let id = if window.0 as isize == crate::automation::picker::picker_hwnd().0 as isize {
+        crate::automation::picker::PK_CONFIRM
     } else if window.0 as isize == MGR_HWND.load(Ordering::SeqCst) {
         if crate::runtime::lock(&crate::automation::RULES).is_empty() {
             MGR_NEW
@@ -2757,7 +2757,7 @@ fn process_details() -> String {
     let targets = edit_procs();
     let mut lines = Vec::new();
     for target in &targets {
-        let name = crate::automation_rules::described_target(target);
+        let name = crate::automation::rules::described_target(target);
         if !target.path.is_empty() && target.kind == auto::MATCH_PATH {
             lines.push(fill_template(
                 &t_pub("automation_process_detail_path"),
@@ -2809,7 +2809,7 @@ unsafe extern "system" fn ed_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                         ED_SAVE if hi == BN_CLICKED => save_rule(hwnd),
                         ED_CANCEL if hi == BN_CLICKED => cancel_editor(hwnd),
                         ED_CHOOSE if hi == BN_CLICKED => {
-                            crate::automation_picker::show_picker(hwnd)
+                            crate::automation::picker::show_picker(hwnd)
                         }
 
                         // Checkbox toggles (owner-draw; state in EDIT_CHECKS).
@@ -3061,7 +3061,7 @@ pub(crate) fn draw_form_item(item: &crate::nativeform::DrawItem) {
         // dc first, so the blit can only ever paint the card's own blank
         // face - labels, field surfaces and edits keep their pixels.
         if ((ED_CARD_BASIC as i32..=ED_CARD_OPTIONS as i32).contains(&item.control_id)
-            || item.control_id == crate::automation_picker::PK_SEARCH_SURFACE as i32)
+            || item.control_id == crate::automation::picker::PK_SEARCH_SURFACE as i32)
             && let Ok(parent) = GetParent(item.control)
         {
             let mut card_rect = RECT::default();
@@ -3187,10 +3187,10 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
         // function, radius and stroke every other input in the app uses.
         // (A card face underneath would double the border and show the two
         // rounded edges cutting into each other as white fringing.)
-        if item.control_id as usize == crate::automation_picker::PK_SEARCH_SURFACE {
+        if item.control_id as usize == crate::automation::picker::PK_SEARCH_SURFACE {
             let edit = GetParent(item.control)
                 .ok()
-                .map(|parent| get_dlg_item(parent, crate::automation_picker::PK_SEARCH))
+                .map(|parent| get_dlg_item(parent, crate::automation::picker::PK_SEARCH))
                 .filter(|edit| !edit.is_invalid())
                 .unwrap_or_default();
             let state = crate::paint::ControlState {
@@ -3215,8 +3215,8 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
         // no label — never the button path.
         if matches!(
             item.control_id as usize,
-            crate::automation_picker::PK_LIST_SURFACE
-                | crate::automation_picker::PK_PREVIEW_SURFACE
+            crate::automation::picker::PK_LIST_SURFACE
+                | crate::automation::picker::PK_PREVIEW_SURFACE
         ) {
             crate::paint::draw_surface(
                 dc,
@@ -3238,12 +3238,12 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
             return;
         }
 
-        if item.control_id == crate::automation_picker::PK_LIST as i32 {
+        if item.control_id == crate::automation::picker::PK_LIST as i32 {
             // Picker process rows (manager listbox grammar): family checkbox,
             // three text columns, accent-bar selection cursor. Checked state
             // lives in PK_SELECTED; the row is painted, not state-imaged.
             let selected = item.state & crate::nativeform::ODS_SELECTED != 0;
-            let visible = crate::runtime::lock(&crate::automation_picker::PK_VISIBLE);
+            let visible = crate::runtime::lock(&crate::automation::picker::PK_VISIBLE);
             let mut name = String::new();
             let mut description = String::new();
             let mut count = String::new();
@@ -3252,7 +3252,7 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
                 name = row.name.clone();
                 description = row.description.clone();
                 count = row.count.to_string();
-                let selected_now = crate::runtime::lock(&crate::automation_picker::PK_SELECTED);
+                let selected_now = crate::runtime::lock(&crate::automation::picker::PK_SELECTED);
                 checked = selected_now.iter().any(|t| t.key() == row.target.key());
             }
             drop(visible);
@@ -3461,16 +3461,16 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
                 crate::paint::control_radius(),
                 false,
             );
-        } else if (crate::automation_picker::PK_COL_BASE as i32
-            ..=(crate::automation_picker::PK_COL_BASE + 2) as i32)
+        } else if (crate::automation::picker::PK_COL_BASE as i32
+            ..=(crate::automation::picker::PK_COL_BASE + 2) as i32)
             .contains(&item.control_id)
         {
             // Sort strip: quiet ink captions on the list card (nav-item
             // grammar - text color alone carries hover), the active column
             // heavier with its arrow.
             let state = crate::nativeform::control_state(item.control, item.state);
-            let (column, _) = *crate::runtime::lock(&crate::automation_picker::PK_SORT);
-            let active = column == item.control_id - crate::automation_picker::PK_COL_BASE as i32;
+            let (column, _) = *crate::runtime::lock(&crate::automation::picker::PK_SORT);
+            let active = column == item.control_id - crate::automation::picker::PK_COL_BASE as i32;
             let ink = if state.pressed {
                 p.link_pressed
             } else if state.hovered || active {
@@ -3506,7 +3506,7 @@ fn draw_form_item_impl(item: &crate::nativeform::DrawItem, dc: HDC, bounds: &REC
             // buttons ride the pane background.
             if matches!(
                 item.control_id as usize,
-                ED_SAVE | crate::automation_picker::PK_CONFIRM
+                ED_SAVE | crate::automation::picker::PK_CONFIRM
             ) {
                 state.active = true;
             }
@@ -3556,9 +3556,9 @@ pub(crate) unsafe fn lower_surfaces(parent: HWND) {
     unsafe {
         let ids = [
             MGR_LIST_SURFACE,
-            crate::automation_picker::PK_SEARCH_SURFACE,
-            crate::automation_picker::PK_LIST_SURFACE,
-            crate::automation_picker::PK_PREVIEW_SURFACE,
+            crate::automation::picker::PK_SEARCH_SURFACE,
+            crate::automation::picker::PK_LIST_SURFACE,
+            crate::automation::picker::PK_PREVIEW_SURFACE,
         ];
         for id in ids
             .into_iter()
@@ -3637,13 +3637,13 @@ pub(crate) fn refresh_tooltips() {
             ][..],
         ),
         (
-            HWND(crate::automation_picker::picker_hwnd().0 as isize as *mut _),
+            HWND(crate::automation::picker::picker_hwnd().0 as isize as *mut _),
             &[
-                (crate::automation_picker::PK_SEARCH, "tip_process_search"),
-                (crate::automation_picker::PK_REFRESH, "tip_process_refresh"),
-                (crate::automation_picker::PK_BROWSE, "tip_process_browse"),
-                (crate::automation_picker::PK_CONFIRM, "tip_process_confirm"),
-                (crate::automation_picker::PK_CANCEL, "tip_process_cancel"),
+                (crate::automation::picker::PK_SEARCH, "tip_process_search"),
+                (crate::automation::picker::PK_REFRESH, "tip_process_refresh"),
+                (crate::automation::picker::PK_BROWSE, "tip_process_browse"),
+                (crate::automation::picker::PK_CONFIRM, "tip_process_confirm"),
+                (crate::automation::picker::PK_CANCEL, "tip_process_cancel"),
             ][..],
         ),
     ] {
@@ -3695,7 +3695,7 @@ pub fn devtools_show_editor() {
 #[cfg(test)]
 pub fn devtools_show_picker() {
     let ed = HWND(EDIT_HWND.load(Ordering::SeqCst) as *mut _);
-    crate::automation_picker::show_picker(ed);
+    crate::automation::picker::show_picker(ed);
 }
 
 /// Devtools capture support: open the trigger choice popup on the editor.
@@ -3787,7 +3787,7 @@ pub fn theme_hwnds() -> [HWND; 3] {
     [
         HWND(MGR_HWND.load(Ordering::SeqCst) as *mut _),
         HWND(EDIT_HWND.load(Ordering::SeqCst) as *mut _),
-        HWND(crate::automation_picker::picker_hwnd().0 as isize as *mut _),
+        HWND(crate::automation::picker::picker_hwnd().0 as isize as *mut _),
     ]
 }
 
@@ -3940,7 +3940,7 @@ pub fn refresh_language() {
         layout_editor();
         refresh_editor_preview(ed);
     }
-    crate::automation_picker::refresh_language();
+    crate::automation::picker::refresh_language();
 }
 
 #[cfg(test)]

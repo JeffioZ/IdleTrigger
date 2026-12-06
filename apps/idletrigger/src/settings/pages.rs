@@ -136,7 +136,7 @@ pub(crate) const ROW_W: i32 = ROW_RIGHT - ROW_X; // 444
 // section across the five pages; drawn by the WM_DRAWITEM dispatch.
 pub(crate) const CARD_BASE: i32 = 620;
 
-pub(crate) use crate::settings_model::IDLE_ACTIONS;
+pub(crate) use crate::settings::model::IDLE_ACTIONS;
 pub(crate) const PROJECT_URL: &str = "https://github.com/JeffioZ/IdleTrigger";
 
 pub(crate) fn idle_action_labels() -> Vec<String> {

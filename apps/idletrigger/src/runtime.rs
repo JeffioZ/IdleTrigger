@@ -270,7 +270,7 @@ pub(crate) fn commit_config(
     // Rule publication is inside the writer boundary, preventing a later
     // reload from being overwritten by an older save's publication.
     crate::automation::reload_rules();
-    crate::ctxexec::reload_rules();
+    crate::ctx::exec::reload_rules();
     drop(writer);
     // "Off" always means off: a save that turned the Stay Awake switch off —
     // a direct toggle or the monitor's mutual exclusion — also drops the
@@ -279,7 +279,7 @@ pub(crate) fn commit_config(
     if stay_awake_turned_off {
         crate::sync_timed_with_manual();
     }
-    crate::theme_engine::wake();
+    crate::theme::engine::wake();
     sync_logging();
     log_line("configuration saved");
     Ok(())
@@ -349,12 +349,12 @@ pub(crate) fn save_ctx_rules(
         })
     })
     .map_err(SaveCtxError::Config)?;
-    crate::ctxmenu::sync("rules");
+    crate::ctx::menu::sync("rules");
     // The config is saved; verify the registry actually caught up. A
     // silent drift here would leave the UI claiming success while the
     // menu still runs the previous rules. Skipped while the menu is
     // disabled — then nothing needs to be registered.
-    if crate::cfg_map(|c| c.ctx_menu_enabled) && !crate::ctxmenu::registration_healthy() {
+    if crate::cfg_map(|c| c.ctx_menu_enabled) && !crate::ctx::menu::registration_healthy() {
         return Err(SaveCtxError::RegistrySync(crate::t_pub(
             "ctx_save_sync_failed",
         )));
@@ -403,7 +403,7 @@ pub(crate) fn reload_config() -> Result<(config::Config, bool), String> {
     CONFIG_LOAD_FAILED.store(false, Ordering::SeqCst);
     CTX_SYNC_BLOCKED.store(false, Ordering::SeqCst);
     crate::automation::reload_rules();
-    crate::ctxexec::reload_rules();
+    crate::ctx::exec::reload_rules();
     drop(writer);
     let turned_off = nosleep_was_on && !loaded.config.nosleep_enabled;
     Ok((loaded.config, turned_off))

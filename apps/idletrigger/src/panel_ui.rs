@@ -27,7 +27,7 @@ use crate::{
     LBL_POWER_SUMMARY, LBL_THEME_SCHEDULE, PANEL, PANEL_CLIENT_HEIGHT, PANEL_CLIENT_WIDTH,
     SNOOZE_ARMED_CHIP, STATIC_SECTION_BASE, STATIC_SUBTITLE_BASE, TIMED_ARMED_CHIP, accessibility,
     automation, cfg_map, display, dpi, effective_power_state, hwnd, make_font, nativeform, paint,
-    scale, selfupdate, switch_animation_progress, t, theme, theme_engine, timed_nosleep_state,
+    scale, selfupdate, switch_animation_progress, t, theme, timed_nosleep_state,
     update_action_caption, viewport, warning, window_text,
 };
 
@@ -283,7 +283,7 @@ unsafe fn draw_section_static(
     use windows::Win32::Foundation::COLORREF;
     use windows::Win32::Graphics::Gdi as gdi;
     paint::fill_rect(dc, bounds, p.window_bg);
-    let high_contrast = crate::theme_contrast::palette().is_some();
+    let high_contrast = crate::theme::contrast::palette().is_some();
     let font = if high_contrast {
         panel_font_section()
     } else {
@@ -400,7 +400,7 @@ fn subtitle_dot_color(control: HWND, p: &theme::Palette) -> Option<u32> {
             Some(p.muted)
         }
     } else if control == hwnd(&LBL_THEME_SCHEDULE) {
-        if theme_engine::snooze_deadline().is_some() {
+        if theme::engine::snooze_deadline().is_some() {
             Some(amber)
         } else if cfg_map(|c| c.theme_switch_enabled) {
             Some(p.accent)

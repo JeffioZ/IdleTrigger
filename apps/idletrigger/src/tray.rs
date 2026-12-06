@@ -247,7 +247,7 @@ fn build_menu() -> Option<HMENU> {
 /// anchor like a notification-area menu. TPM_RETURNCMD carries the choice.
 fn theme_prep_and_track(menu: HMENU, owner: HWND, x: i32, y: i32) {
     unsafe {
-        if crate::theme_contrast::palette().is_none() {
+        if crate::theme::contrast::palette().is_none() {
             crate::theme::prepare_popup_menu(owner, crate::theme::is_dark());
         }
         // Foreground first so the menu dismisses on any click outside.

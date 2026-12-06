@@ -74,7 +74,7 @@ pub fn request() -> Option<(f64, f64)> {
                 let _ = resolve();
             });
             QUERYING.store(false, Ordering::SeqCst);
-            crate::theme_engine::wake();
+            crate::theme::engine::wake();
             unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
                     Some(crate::hwnd(&crate::HIDDEN)),

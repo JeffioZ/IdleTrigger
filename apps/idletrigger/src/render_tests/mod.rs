@@ -6,7 +6,6 @@ use windows::Win32::UI::WindowsAndMessaging::GetClassLongW as GetClassLongPtrW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[cfg(feature = "devtools")]
-#[path = "popup_tests.rs"]
 mod popup_tests;
 
 fn pump(milliseconds: u64) {
@@ -316,14 +315,14 @@ fn hidden_theme_reopen_preserves_background_and_geometry() {
     #[cfg(feature = "devtools")]
     if let Some(folder) = std::env::var_os("IDLETRIGGER_TEST_CAPTURE_DIR") {
         let folder = std::path::PathBuf::from(folder);
-        settings_ui::show();
-        let settings = settings_ui::devtools_capture_hwnd();
+        settings::ui::show();
+        let settings = settings::ui::devtools_capture_hwnd();
         assert_form_surfaces_are_buffered(settings);
         for dark in [false, true] {
             theme::force_dark(dark);
             theme::apply_to_all();
             for page in 0..5 {
-                settings_ui::devtools_select_page(page);
+                settings::ui::devtools_select_page(page);
                 present_layout(settings);
                 pump(20);
                 popup_tests::tooltips(
@@ -375,8 +374,8 @@ fn hidden_theme_reopen_preserves_background_and_geometry() {
                 true,
                 || crate::tray::show_context_menu(panel),
             );
-            automation_ui::show();
-            let manager = automation_ui::theme_hwnds()[0];
+            automation::ui::show();
+            let manager = automation::ui::theme_hwnds()[0];
             assert_form_surfaces_are_buffered(manager);
             pump(20);
             popup_tests::tooltips(manager, &folder, &format!("{language}-manager-{dark}"));
@@ -385,12 +384,12 @@ fn hidden_theme_reopen_preserves_background_and_geometry() {
                 &folder.join(format!("{language}-tasks-{dark}.bmp")),
             )
             .unwrap();
-            automation_ui::devtools_show_editor();
-            let editor = automation_ui::theme_hwnds()[1];
+            automation::ui::devtools_show_editor();
+            let editor = automation::ui::theme_hwnds()[1];
             assert_form_surfaces_are_buffered(editor);
             pump(20);
             popup_tests::tooltips(editor, &folder, &format!("{language}-editor-{dark}"));
-            let detail = automation_ui::test_process_details_fixture();
+            let detail = automation::ui::test_process_details_fixture();
             popup_tests::dialog(
                 &t("automation_process_details_title"),
                 &detail,
@@ -406,7 +405,7 @@ fn hidden_theme_reopen_preserves_background_and_geometry() {
                 &folder.join(format!("{language}-editor-{dark}.bmp")),
             )
             .unwrap();
-            automation_ui::devtools_open_trigger_choice();
+            automation::ui::devtools_open_trigger_choice();
             pump(20);
             capture::capture_client_bmp(
                 choice::open_popup(),
@@ -414,8 +413,8 @@ fn hidden_theme_reopen_preserves_background_and_geometry() {
             )
             .unwrap();
             choice::close(false);
-            automation_ui::devtools_show_picker();
-            let picker = automation_ui::theme_hwnds()[2];
+            automation::ui::devtools_show_picker();
+            let picker = automation::ui::theme_hwnds()[2];
             assert_form_surfaces_are_buffered(picker);
             pump(100);
             popup_tests::tooltips(picker, &folder, &format!("{language}-picker-{dark}"));
@@ -486,7 +485,7 @@ fn hidden_theme_reopen_preserves_background_and_geometry() {
                 &folder,
                 &format!("{language}-editor-{dark}"),
             );
-            automation_ui::devtools_seed_demo_rule();
+            automation::ui::devtools_seed_demo_rule();
             let baseline = crate::runtime::lock(&automation::RULES).clone();
             unsafe {
                 SendMessageW(
@@ -1022,7 +1021,7 @@ fn interactive_controls_react_to_every_state() {
     refresh_status();
     // Use real runtime state: a queued status refresh correctly hides
     // unarmed cancel links, undoing a test-only ShowWindow.
-    theme_engine::snooze(30);
+    theme::engine::snooze(30);
     set_timed_nosleep(1800, false);
     pump(30);
     let ids = [
@@ -1139,7 +1138,7 @@ fn interactive_controls_react_to_every_state() {
             }
         }
         clear_timed_nosleep();
-        theme_engine::snooze_cancel();
+        theme::engine::snooze_cancel();
         tray::remove();
         DestroyWindow(panel).unwrap();
         DestroyWindow(hwnd(&HIDDEN)).unwrap();
@@ -1350,10 +1349,10 @@ fn settings_field_wells_paint_on_screen() {
     *I18N.write().unwrap() = Some(I18n::load("zh-CN"));
     theme::force_dark(false);
     create_windows();
-    settings_ui::show();
+    settings::ui::show();
     pump(60);
     unsafe {
-        let settings = crate::settings_ui::devtools_capture_hwnd();
+        let settings = crate::settings::ui::devtools_capture_hwnd();
         assert!(!settings.is_invalid());
         // The well rides the hosting card around the inset edit: read the
         // edit's rect expanded by the well insets straight off the screen.
@@ -1455,7 +1454,7 @@ fn settings_toggle_keeps_neighbor_field_text() {
     *I18N.write().unwrap() = Some(I18n::load("zh-CN"));
     theme::force_dark(false);
     create_windows();
-    settings_ui::show();
+    settings::ui::show();
     pump(60);
 
     let text_ink_pixels = |edit: HWND| -> i32 {
@@ -1511,7 +1510,7 @@ fn settings_toggle_keeps_neighbor_field_text() {
     };
 
     unsafe {
-        let settings = crate::settings_ui::devtools_capture_hwnd();
+        let settings = crate::settings::ui::devtools_capture_hwnd();
         assert!(!settings.is_invalid());
         let battery = GetDlgItem(Some(settings), 114).unwrap(); // ID_BATTERY_THRESH
         let mut text = [0u16; 32];

@@ -1044,7 +1044,7 @@ pub fn draw_chip(
         text = p.text;
     }
     if state.pressed {
-        if crate::theme_contrast::active() {
+        if crate::theme::contrast::active() {
             fill = p.accent;
             border = p.accent;
             text = p.accent_text;
@@ -1165,7 +1165,7 @@ pub fn draw_menu_option(
             fill = p.danger_pressed;
             border = p.danger_pressed;
             text = p.danger_text;
-        } else if crate::theme_contrast::active() {
+        } else if crate::theme::contrast::active() {
             fill = p.accent;
             border = p.accent;
             text = p.accent_text;
@@ -1269,7 +1269,7 @@ pub fn draw_text_link(
         // The underline appears on approach (Fluent link grammar) and stays
         // visible at rest in High Contrast so links stay distinguishable from
         // plain static labels.
-        let show_underline = state.hovered || state.pressed || crate::theme_contrast::active();
+        let show_underline = state.hovered || state.pressed || crate::theme::contrast::active();
         if show_underline && GetTextExtentPoint32W(hdc, &text, &mut size).as_bool() {
             let underline_y =
                 (bounds.top + (bounds.bottom - bounds.top + size.cy) / 2).min(bounds.bottom - 1);

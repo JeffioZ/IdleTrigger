@@ -1690,9 +1690,9 @@ impl IExecuteCommand_Impl for CopyCommand_Impl {
         let paths = selection_paths(&selection)?;
         let success = if self.class == RULE_CLASS {
             let id = crate::runtime::lock(&self.rule_id).clone().ok_or(E_FAIL)?;
-            crate::ctxexec::rule_selection(&id, &paths)
+            crate::ctx::exec::rule_selection(&id, &paths)
         } else {
-            crate::ctxexec::copy_selection(FORMATS[self.class], &paths)
+            crate::ctx::exec::copy_selection(FORMATS[self.class], &paths)
         };
         if success { Ok(()) } else { Err(E_FAIL.into()) }
     }

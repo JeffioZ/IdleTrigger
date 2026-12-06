@@ -263,9 +263,9 @@ pub fn handle_capture_timer() -> bool {
                 out_dir.join("IdleTrigger-panel-capture.bmp"),
                 "panel",
             );
-            crate::settings_ui::show();
+            crate::settings::ui::show();
         }
-        1 | 3 | 5 | 7 | 9 => crate::settings_ui::devtools_select_page(step / 2),
+        1 | 3 | 5 | 7 | 9 => crate::settings::ui::devtools_select_page(step / 2),
         2 | 4 | 6 | 8 | 10 => {
             let page = step / 2 - 1;
             shoot(
@@ -277,9 +277,9 @@ pub fn handle_capture_timer() -> bool {
         }
         11 => {
             if std::env::var("IDLETRIGGER_DEVTOOLS_CLICK_LIST").as_deref() == Ok("1") {
-                crate::automation_ui::devtools_seed_demo_rule();
+                crate::automation::ui::devtools_seed_demo_rule();
             }
-            crate::automation_ui::show();
+            crate::automation::ui::show();
         }
         12 => {
             let mgr = crate::kit::registry::hwnd_of(crate::kit::registry::Kind::Automation)
@@ -287,7 +287,7 @@ pub fn handle_capture_timer() -> bool {
             if std::env::var("IDLETRIGGER_DEVTOOLS_CLICK_LIST").as_deref() == Ok("1") {
                 // Simulate a user click on the first rule row, then let the
                 // next tick capture the post-click state.
-                crate::automation_ui::devtools_click_list();
+                crate::automation::ui::devtools_click_list();
             }
             shoot(
                 mgr,
@@ -295,7 +295,7 @@ pub fn handle_capture_timer() -> bool {
                 "automation manager",
             );
         }
-        13 => crate::automation_ui::devtools_show_editor(),
+        13 => crate::automation::ui::devtools_show_editor(),
         14 => {
             // The editor pane covers the manager's client area: capture the
             // whole window to see the open form.
@@ -307,7 +307,7 @@ pub fn handle_capture_timer() -> bool {
                 "automation manager with editor pane",
             );
         }
-        15 => crate::automation_ui::devtools_open_trigger_choice(),
+        15 => crate::automation::ui::devtools_open_trigger_choice(),
         // A step apart from 15 (the popup's first frame lands on its own
         // timer); shooting the same tick would grab a blank surface.
         16 => {
@@ -319,7 +319,7 @@ pub fn handle_capture_timer() -> bool {
             );
         }
         17 => crate::choice::close(false),
-        18 => crate::ctx_ui::show(),
+        18 => crate::ctx::ui::show(),
         19 => {
             shoot(
                 crate::kit::registry::hwnd_of(crate::kit::registry::Kind::ContextRules)

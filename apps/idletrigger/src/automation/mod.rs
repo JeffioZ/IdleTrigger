@@ -7,6 +7,10 @@
 //! folder's `state.json` (`IdleTrigger.state.json` in legacy EXE-adjacent
 //! mode).
 
+pub(crate) mod picker;
+pub(crate) mod rules;
+pub(crate) mod ui;
+
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -36,7 +40,7 @@ static BATTERY_FIRED: std::sync::LazyLock<Mutex<std::collections::HashSet<String
 /// summary must follow language switches, not freeze at creation time).
 pub fn display_name(rule: &auto::Rule) -> String {
     if rule.name.is_empty() {
-        crate::automation_rules::rule_summary(rule)
+        crate::automation::rules::rule_summary(rule)
     } else {
         rule.name.clone()
     }
@@ -55,7 +59,7 @@ fn aggregate_display_state<'a>(
     let mut summaries = rules
         .iter()
         .filter(|r| r.enabled && r.action == auto::ACTION_STAY_AWAKE && r.name.is_empty())
-        .map(|r| crate::automation_rules::rule_summary(r));
+        .map(|r| crate::automation::rules::rule_summary(r));
     for source in &mut state.stay_awake_sources {
         if source.is_empty()
             && let Some(summary) = summaries.next()

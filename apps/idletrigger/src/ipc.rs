@@ -36,7 +36,7 @@ fn dispatch(request: String) -> String {
     // Context-menu verbs return the actual clipboard/launch result without
     // waiting for the UI queue.
     if request.starts_with("ctx:") {
-        return crate::ctxexec::handle_ipc(&request)
+        return crate::ctx::exec::handle_ipc(&request)
             .unwrap_or_else(|| "err: unknown ctx request".into());
     }
     let hidden = crate::hwnd(&crate::HIDDEN);

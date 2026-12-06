@@ -14,8 +14,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
 
 use crate::kit::controls::{label, push_button, tab_button};
-use crate::settings_model::{Draft, draft_config, merge_settings};
-use crate::settings_pages::*;
+use crate::settings::model::{Draft, draft_config, merge_settings};
+use crate::settings::pages::*;
 use crate::{t_pub, theme};
 
 /// Appearance selection before opening an action footer (Browse/Install).
@@ -450,7 +450,7 @@ unsafe fn build_controls(hwnd: HWND, font: HFONT, title_font: HFONT) {
         for id in [ID_LIGHT_TIME, ID_DARK_TIME] {
             let field = get(hwnd, id);
             if !field.is_invalid() {
-                crate::automation_ui::install_time_edit(field);
+                crate::automation::ui::install_time_edit(field);
             }
         }
 
@@ -1007,11 +1007,11 @@ fn location_status_text(ip_enabled: bool) -> String {
             crate::iplocate::Status::Failed => "settings_location_ip_failed",
             crate::iplocate::Status::NotRequested => "settings_location_ip_not_requested",
         };
-        return crate::t_args(key, &[&t_pub(crate::theme_engine::location(false).2)]);
+        return crate::t_args(key, &[&t_pub(crate::theme::engine::location(false).2)]);
     }
     crate::t_args(
         "settings_location_auto_status",
-        &[&t_pub(crate::theme_engine::location(false).2)],
+        &[&t_pub(crate::theme::engine::location(false).2)],
     )
 }
 
@@ -1166,7 +1166,7 @@ fn apply_dependent_states(hwnd: HWND) {
             // The pre-change restore needs a captured snapshot; the muted
             // caption under it explains when one appears.
             let snapshot = crate::appearance::has_restore_snapshot();
-            let busy = crate::theme_engine::restore_running();
+            let busy = crate::theme::engine::restore_running();
             let _ = EnableWindow(get(hwnd, ID_RESTORE_PREV), snapshot && !busy);
             let _ = EnableWindow(get(hwnd, ID_RESTORE_DEFAULT), !busy);
             show(ID_RESTORE_HINT, !snapshot);
@@ -1285,8 +1285,8 @@ fn collect_draft(hwnd: HWND) -> Draft {
 }
 
 fn validate_draft(draft: &Draft) -> Option<(i32, i32, &'static str)> {
-    use crate::settings_model::ValidationField;
-    crate::settings_model::validate_draft(draft).map(|(field, key)| {
+    use crate::settings::model::ValidationField;
+    crate::settings::model::validate_draft(draft).map(|(field, key)| {
         let (page, id) = match field {
             ValidationField::NotificationKeys => (3, ID_LOCK_CAPS),
             ValidationField::BatteryThreshold => (0, ID_BATTERY_THRESH),
@@ -1303,7 +1303,7 @@ fn draft_differs(draft: &Draft) -> bool {
     let base = crate::runtime::lock(&DRAFT_BASE)
         .clone()
         .unwrap_or_else(|| crate::cfg_map(Clone::clone));
-    crate::settings_model::draft_differs(draft, &base, AUTOSTART_BASE.load(Ordering::SeqCst))
+    crate::settings::model::draft_differs(draft, &base, AUTOSTART_BASE.load(Ordering::SeqCst))
 }
 
 fn save() {
@@ -1331,7 +1331,7 @@ fn save() {
         };
         let edited = draft_config(&draft, &base);
         let mut approved = None;
-        let mut changes = crate::settings_model::Changes::default();
+        let mut changes = crate::settings::model::Changes::default();
         loop {
             let mut conflict = None;
             let result = crate::commit_config(|c, _| {
@@ -1341,7 +1341,7 @@ fn save() {
                     conflict = Some((current, labels));
                     return Err(t_pub("settings_draft_retained"));
                 }
-                changes = crate::settings_model::Changes::between(&current, c);
+                changes = crate::settings::model::Changes::between(&current, c);
                 Ok(())
             });
             let Err(err) = result else {
@@ -1373,7 +1373,7 @@ fn save() {
         crate::log_line("settings changed");
         // Apply only effects introduced by this successful merge, including
         // the individual wallpaper/cursor side. Unrelated saves keep restores.
-        crate::theme_engine::apply_current_side(changes.appearance);
+        crate::theme::engine::apply_current_side(changes.appearance);
         crate::apply_stay_awake();
         // The worker refreshes restore availability when the queued
         // appearance operation completes, if this window is still open.
@@ -1436,7 +1436,7 @@ fn save() {
             return;
         }
         // Destroy the settings dialog before applying a language swap so
-        // `settings_ui::refresh_language()` does not cloak/retheme/reveal a
+        // `settings::ui::refresh_language()` does not cloak/retheme/reveal a
         // window that is about to close (which causes a visible flash).
         let _ = DestroyWindow(hwnd);
         if changes.language {
@@ -2131,7 +2131,7 @@ fn handle_click(hwnd: HWND, idc: i32) {
 }
 
 fn start_appearance_restore(hwnd: HWND, defaults: bool) {
-    if crate::theme_engine::restore_running() {
+    if crate::theme::engine::restore_running() {
         return;
     }
     // Restoring factory defaults rewrites wallpaper and cursors and cannot
@@ -2150,7 +2150,7 @@ fn start_appearance_restore(hwnd: HWND, defaults: bool) {
         }
     }
     let id = RESTORE_REQUEST.fetch_add(1, Ordering::SeqCst) + 1;
-    if crate::theme_engine::restore_appearance(defaults, id) {
+    if crate::theme::engine::restore_appearance(defaults, id) {
         set_validation(hwnd, &t_pub("settings_restore_started"), false);
         apply_dependent_states(hwnd);
     }

@@ -8,23 +8,23 @@ IdleTrigger 使用 Rust 1.95+（见 workspace `rust-version`）、原生 Win32 �
 
 | Path | Responsibility / 职责 |
 | --- | --- |
-| `apps/idletrigger/src/main.rs`, `tray.rs` | Event loop, panel, tray, and power state / 事件循环、面板、托盘与电源状态 |
+| `apps/idletrigger/src/main.rs`, `tray.rs`, `messages.rs` | Event loop, panel, tray, power state, and shared window messages / 事件循环、面板、托盘、电源状态与共享窗口消息 |
 | `runtime.rs`, `paths.rs` | Config snapshots, serialized saves/validated reloads, logging, and AppData path migration / 配置快照、串行保存与校验重载、日志及 AppData 路径迁移 |
-| `automation.rs`, `idle_monitor.rs` | Rule evaluation and idle clock / 规则计算与空闲时钟 |
+| `automation/`, `idle_monitor.rs` | Rule runtime (`mod.rs`), task manager/editor (`ui.rs`), process picker (`picker.rs`), rule logic (`rules.rs`), and idle clock / 自动任务运行态、管理与编辑、进程选择器、规则逻辑与空闲时钟 |
 | `kit/` | Window shell, control creation, declarative page specs, flow layout, fonts, and live-window registry / 窗口壳、控件创建、声明式页面、流式布局、字体与活窗口注册表 |
-| `settings_ui.rs`, `settings_pages.rs`, `settings_model.rs` | Settings window, page specifications, and independent draft/validation/merge model / 设置窗口、页面规格与独立的草稿、校验、合并模型 |
-| `automation_ui.rs`, `automation_picker.rs`, `automation_rules.rs` | Task manager/editor, process picker, and rule editing logic / 任务管理与编辑、进程选择器、规则编辑逻辑 |
-| `panel_controls.rs`, `warning.rs`, `popups.rs` | Panel control specs, idle warnings, action countdowns, and lock-key notices / 面板控件规格、空闲预警、动作倒计时与锁定键提示 |
-| `ctx_ui.rs`, `ctxmenu.rs`, `ctxexec.rs` | Context-menu manager, current-user registration and Shell selection host, command expansion / 右键管理窗口、当前用户注册与 Shell 选择宿主、命令展开 |
+| `settings/` | Settings window (`ui.rs`), page specifications (`pages.rs`), and independent draft/validation/merge model (`model.rs`) / 设置窗口、页面规格与独立的草稿、校验、合并模型 |
+| `panel_ui.rs`, `panel_controls.rs`, `warning.rs`, `popups.rs` | Panel layout/painting, panel control specs, idle warnings, action countdowns, and lock-key notices / 面板布局绘制、控件规格、空闲预警、动作倒计时与锁定键提示 |
+| `ctx/` | Context-menu manager (`ui.rs`), current-user registration and Shell selection host (`menu.rs`), command expansion (`exec.rs`) / 右键管理窗口、当前用户注册与 Shell 选择宿主、命令展开 |
 | `paint.rs`, `nativeform.rs`, `choice.rs`, `list_style.rs`, `dpi.rs`, `viewport.rs`, `accessibility.rs`, `tooltips.rs` | Shared native controls and accessibility / 共享原生控件及辅助功能 |
-| `theme*.rs`, `display_recovery.rs`, `iplocate.rs`, `gpu_activity.rs`, `display.rs` | Themes, display recovery, and platform detection / 主题、显示拓扑恢复及平台检测 |
+| `theme/`, `display_recovery.rs`, `iplocate.rs`, `gpu_activity.rs`, `display.rs` | Themes (`mod.rs`, `engine.rs`, `repair.rs`, `com.rs`, `contrast.rs`, `refresh.rs`), display recovery, and platform detection / 主题、显示拓扑恢复及平台检测 |
 | `appearance.rs`, `background_io.rs` | Wallpaper/pointer application and restore; bounded read-only preparation / 壁纸与指针应用、恢复，以及有等待上限的只读准备工作 |
 | `net.rs`, `reg.rs` | Shared WinHTTP session/download transport and 64-bit registry reads / 共享 WinHTTP 会话与下载传输、显式 64 位注册表读取 |
 | `system.rs`, `single_instance.rs`, `ipc.rs` | System actions, instance ownership, CLI and named-pipe IPC / 系统操作、单实例、CLI 与命名管道通信 |
 | `selfupdate.rs` | GitHub-Releases self-update (check, verify, replace, restart) / 基于 GitHub Releases 的自更新（检查、校验、替换与重启） |
+| `devtools.rs`, `capture.rs`, `render_tests/` | Feature-gated diagnostics/captures and UI regression tests / 特性门控诊断截图与 UI 回归测试 |
 | `crates/core/` | Config, rules, TOML document edits, locales / 配置、规则、TOML 编辑与文案 |
-| `build/windows/` | Manifest and icons / 清单及图标 |
-| `.github/workflows/` | Verification and draft releases / 验证及发布草稿 |
+| `build/` | Build/devtools scripts (`build.ps1`, `run-devtools.ps1`) and Windows manifest/icons (`windows/`) / 构建与诊断脚本及 Windows 清单与图标 |
+| `.github/workflows/`, `.github/scripts/` | Verification, artifact checks, and draft releases / 验证、产物检查及发布草稿 |
 
 Config writes are serialized and published only after successful saving. Settings merge changed fields against their opening baseline, preserving unrelated live changes. Coupled schedule, wallpaper, and notification fields merge as groups. Conflicting groups require confirmation, checked again against the latest values before writing. A disk change not yet loaded still blocks saving. Rule editors retain their own conflict checks. Workers post messages to the UI thread rather than directly changing controls. Runtime task state and occurrence bookkeeping are separate from user settings.
 
@@ -34,9 +34,9 @@ New windows and controls go through `kit` or delegate to its primitives. Depende
 
 新窗口与控件通过 `kit` 创建或委托其原语；依赖方向为窗口 → `kit` → 绘制、主题、选项控件内核，`kit` 不读取窗口级全局状态。页面规格管理布局与文案，窗口模块管理草稿值。DPI 缩放保留原始几何与字体度量，避免反复缩放累积舍入误差。主题切换、外观应用与恢复、主题修复共用后台队列，操作释放锁后通过完成消息更新 UI。
 
-Settings validation and merging live in `settings_model`, without control IDs or runtime globals. Successful transactions compute side-specific appearance changes, so unrelated saves do not reapply wallpaper or pointers. DPI utilities notify the owning window after scaling; theme operations return typed completion data to the main UI dispatcher. Configuration internals are private in production; snapshots, initialization, saves, and validated reloads go through `runtime`.
+Settings validation and merging live in `settings::model`, without control IDs or runtime globals. Successful transactions compute side-specific appearance changes, so unrelated saves do not reapply wallpaper or pointers. DPI utilities notify the owning window after scaling; theme operations return typed completion data to the main UI dispatcher. Configuration internals are private in production; snapshots, initialization, saves, and validated reloads go through `runtime`.
 
-设置校验与合并位于 `settings_model`，不依赖控件 ID 或运行态全局变量。成功保存后按浅/深色及壁纸/指针分别计算变化，无关保存不重新应用外观。DPI 工具缩放后通知所属窗口；主题操作返回明确的完成结果，由主消息分发层更新 UI。生产代码中的配置内部状态不可直接访问，快照、初始化、保存与校验重载统一通过 `runtime`。
+设置校验与合并位于 `settings::model`，不依赖控件 ID 或运行态全局变量。成功保存后按浅/深色及壁纸/指针分别计算变化，无关保存不重新应用外观。DPI 工具缩放后通知所属窗口；主题操作返回明确的完成结果，由主消息分发层更新 UI。生产代码中的配置内部状态不可直接访问，快照、初始化、保存与校验重载统一通过 `runtime`。
 
 `background_io` bounds read-only preparation to ten seconds and stops waiting promptly on exit. Only one outstanding read is allowed, including after a timeout; a late result is discarded and may not publish config or change the system. Native mutations remain on the serial worker and are not forcibly interrupted. Exit retains the tray status until theme/Explorer recovery has completed.
 
@@ -76,9 +76,9 @@ Use `pwsh -NoProfile -File build/build.ps1` for x64, `-Architecture x86` for x86
 
 `IDLETRIGGER_VERSION` 设置显示及资源版本，本地默认包版本。依赖变化需同步提交 `Cargo.lock`。
 
-Release size is measured on the normal `dist` executables with the same compiler and features. The release profile uses `opt-level = "z"`, full LTO, one codegen unit, and stripped symbols. Keep unwinding: window and worker guards depend on `catch_unwind`. Build dependencies and unused Windows bindings do not imply equivalent code in the linked EXE; inspect a linker map before removing functionality or dependencies.
+Release size is measured on the normal `dist` executables with the same compiler and features. The release profile uses `opt-level = "z"`, ThinLTO, one codegen unit, and stripped symbols. Keep unwinding: window and worker guards depend on `catch_unwind`. Build dependencies and unused Windows bindings do not imply equivalent code in the linked EXE; inspect a linker map before removing functionality or dependencies.
 
-比较 Release 体积时，使用相同编译器和功能集构建的 `dist` 正式 EXE。Release 已采用 `opt-level = "z"`、完整 LTO、单代码生成单元和符号剥离。窗口与工作线程通过 `catch_unwind` 恢复异常，因此保留栈展开。构建依赖和未使用的 Windows 绑定不等于最终 EXE 中的代码体积；精简前应结合链接映射判断。
+比较 Release 体积时，使用相同编译器和功能集构建的 `dist` 正式 EXE。Release 已采用 `opt-level = "z"`、ThinLTO、单代码生成单元和符号剥离。窗口与工作线程通过 `catch_unwind` 恢复异常，因此保留栈展开。构建依赖和未使用的 Windows 绑定不等于最终 EXE 中的代码体积；精简前应结合链接映射判断。
 
 Keep the Windows binding crates' default features disabled; the application uses explicit API features and does not need their optional standard-library/async extensions. Full COM error information remains enabled. Runtime JSON uses the string reader consistently to avoid linking both string and byte-slice parser instances. Automation and context-menu rules share `toml_rules` for table preservation and field patches; their validation policies remain separate.
 

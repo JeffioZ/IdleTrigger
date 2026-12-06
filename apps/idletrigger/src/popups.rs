@@ -945,7 +945,7 @@ fn render_surface(dpi: u32, dark: bool, on: bool, symbol: &str, text: &str) -> O
         let (half_w, half_h) = (sw as f64 / 2.0, sh as f64 / 2.0);
         let (card_hw, card_hh) = (half_w - pad as f64, half_h - pad as f64);
         let (radius, sigma) = (6.0 * scale_f, 3.5 * scale_f);
-        let hc = crate::theme_contrast::active();
+        let hc = crate::theme::contrast::active();
         let strength = if hc {
             0.0
         } else if dark {

@@ -53,7 +53,7 @@ const SCHEME_TO_SNAPSHOT: [usize; 17] = [0, 1, 2, 3, 6, 7, 8, 9, 4, 5, 10, 11, 1
 /// Applies the wallpaper and cursor scheme configured for the given side.
 /// Each item is best-effort: a failure logs and never blocks the theme
 /// switch (the registry Personalize write already succeeded).
-pub fn apply(dark: bool, changes: crate::settings_model::AppearanceChanges) -> Result<(), String> {
+pub fn apply(dark: bool, changes: crate::settings::model::AppearanceChanges) -> Result<(), String> {
     crate::background_io::ensure_running()?;
     let (wallpaper, scheme) = crate::cfg_map(|c| {
         (

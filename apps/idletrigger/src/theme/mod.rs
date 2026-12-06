@@ -1,6 +1,12 @@
 //! System light/dark detection, application palettes, and DWM title-bar
 //! theming (attribute 20, falling back to 19 on older Windows 10 builds).
 
+pub(crate) mod com;
+pub(crate) mod contrast;
+pub(crate) mod engine;
+pub(crate) mod refresh;
+pub(crate) mod repair;
+
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -143,7 +149,7 @@ unsafe impl Sync for SurfaceBrushPair {}
 /// Both themes' edit-interior brush pairs, built once (a single-theme cache
 /// keeps a stale white surface in dark mode after theme flips).
 pub fn surface_brush_pairs() -> (SurfaceBrushPair, SurfaceBrushPair) {
-    if let Some(p) = crate::theme_contrast::palette() {
+    if let Some(p) = crate::theme::contrast::palette() {
         let pair = SurfaceBrushPair(cached_brush(p.surface), cached_brush(p.disabled_surface));
         return (pair, pair);
     }
@@ -169,7 +175,7 @@ pub fn surface_brush_pairs() -> (SurfaceBrushPair, SurfaceBrushPair) {
 
 /// Live palette for the active theme.
 pub fn palette() -> &'static Palette {
-    if let Some(p) = crate::theme_contrast::palette() {
+    if let Some(p) = crate::theme::contrast::palette() {
         return p;
     }
     if is_dark() {
@@ -252,7 +258,7 @@ pub fn force_dark(value: bool) {
 
 /// Reads the registry light/dark preference. Returns true when it changed.
 pub fn refresh_from_registry() -> bool {
-    let contrast = crate::theme_contrast::refresh();
+    let contrast = crate::theme::contrast::refresh();
     let dark = read_light_preference("AppsUseLightTheme")
         .map(|light| !light)
         .unwrap_or(false);
@@ -401,7 +407,7 @@ fn apply_to_all_with_force(force: bool) {
     // Top-level form windows via the kit registry, plus the embedded
     // automation editor pane (a manager child, not a registry window).
     windows.extend(crate::kit::registry::live_windows());
-    windows.push(crate::automation_ui::editor_hwnd());
+    windows.push(crate::automation::ui::editor_hwnd());
     windows.retain(|hwnd| unsafe {
         !hwnd.is_invalid()
             && IsWindow(Some(*hwnd)).as_bool()
@@ -445,8 +451,8 @@ fn apply_to_all_with_force(force: bool) {
         }
     }
     crate::tooltips::retheme();
-    crate::settings_ui::retheme_tooltip();
-    crate::automation_ui::refresh_theme();
+    crate::settings::ui::retheme_tooltip();
+    crate::automation::ui::refresh_theme();
     drop(frames);
 }
 
@@ -464,7 +470,7 @@ pub fn apply_control_theme(hwnd: HWND) {
         return;
     }
     let class = String::from_utf16_lossy(&buffer[..len as usize]).to_uppercase();
-    let dark = is_dark() && crate::theme_contrast::palette().is_none();
+    let dark = is_dark() && crate::theme::contrast::palette().is_none();
     let name = if dark {
         if class == "COMBOBOX" {
             "DarkMode_CFD"

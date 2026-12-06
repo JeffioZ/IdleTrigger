@@ -21,7 +21,7 @@ use crate::wide;
 
 /// Runs the full DWM refresh.
 pub fn refresh_dwm_colorization() -> io::Result<()> {
-    let session = crate::theme_com::Session::new()?;
+    let session = crate::theme::com::Session::new()?;
     let (snapshot, encoding) = match crate::background_io::read("theme snapshot", || {
         current_theme_snapshot().map_err(|error| error.to_string())
     }) {
@@ -59,8 +59,8 @@ pub fn refresh_dwm_colorization() -> io::Result<()> {
     // whatever the theme file happened to store.
     let applied = session.add_and_select(
         &path.to_string_lossy(),
-        crate::theme_com::IGNORE_MUTABLE_SECTIONS,
-        crate::theme_com::PACK_SILENT,
+        crate::theme::com::IGNORE_MUTABLE_SECTIONS,
+        crate::theme::com::PACK_SILENT,
     );
     if applied.is_ok() {
         std::thread::sleep(std::time::Duration::from_secs(1));

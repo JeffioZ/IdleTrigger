@@ -31,12 +31,10 @@ state.json.corrupt-*
 app.log
 app.log.*
 panic.txt
-# save_candidate writes .{file}-{pid}.tmp (config + state); the screenshot
-# pattern predates the current BMP capture path but stays harmless.
+# save_candidate writes .{file}-{pid}.tmp (config + state).
 .IdleTrigger*.tmp
 .config.toml*.tmp
 .state*.tmp
-.IdleTrigger-screenshot-*.png.tmp
 
 # Local diagnostic/scratch folders (screenshots land wherever the EXE runs)
 /design-review/

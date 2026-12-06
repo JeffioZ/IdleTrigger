@@ -1019,7 +1019,7 @@ pub fn draw_scrollbar_on(
     let color = if pressed {
         p.accent_pressed
     } else if hovered {
-        if crate::theme_contrast::active() {
+        if crate::theme::contrast::active() {
             p.accent
         } else {
             p.text2

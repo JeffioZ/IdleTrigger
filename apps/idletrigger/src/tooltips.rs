@@ -248,58 +248,61 @@ fn status_theme_schedule() -> String {
 /// describe what they do; only real toggles carry the enabled/disabled
 /// state line.
 const TOOLS: [(usize, TipSource); 43] = [
-    (crate::ctx_ui::ID_GROUPED, TipSource::Key("tip_ctx_submenu")),
-    (crate::ctx_ui::ID_COPY, TipSource::Key("tip_ctx_copy")),
-    (crate::ctx_ui::ID_QUOTE, TipSource::Key("tip_ctx_quote")),
-    (crate::ctx_ui::ID_SEPARATOR, TipSource::Key("tip_ctx_sep")),
-    (crate::ctx_ui::ID_CLASSIC, TipSource::Key("tip_ctx_win11")),
-    (crate::ctx_ui::ID_REPAIR, TipSource::Key("tip_ctx_repair")),
     (
-        crate::ctx_ui::ID_ENABLED,
+        crate::ctx::ui::ID_GROUPED,
+        TipSource::Key("tip_ctx_submenu"),
+    ),
+    (crate::ctx::ui::ID_COPY, TipSource::Key("tip_ctx_copy")),
+    (crate::ctx::ui::ID_QUOTE, TipSource::Key("tip_ctx_quote")),
+    (crate::ctx::ui::ID_SEPARATOR, TipSource::Key("tip_ctx_sep")),
+    (crate::ctx::ui::ID_CLASSIC, TipSource::Key("tip_ctx_win11")),
+    (crate::ctx::ui::ID_REPAIR, TipSource::Key("tip_ctx_repair")),
+    (
+        crate::ctx::ui::ID_ENABLED,
         TipSource::Key("tip_ctx_rule_enabled"),
     ),
     (
-        crate::ctx_ui::ID_WORK_B,
+        crate::ctx::ui::ID_WORK_B,
         TipSource::Key("ctx_browse_work_title"),
     ),
     (
-        crate::ctx_ui::FIELD_WORK,
+        crate::ctx::ui::FIELD_WORK,
         TipSource::Key("tip_ctx_working_dir"),
     ),
     (
-        crate::ctx_ui::ID_ADD_SEP,
+        crate::ctx::ui::ID_ADD_SEP,
         TipSource::Key("tip_ctx_add_separator"),
     ),
     (
-        crate::ctx_ui::FIELD_ID_TITLE,
+        crate::ctx::ui::FIELD_ID_TITLE,
         TipSource::Key("tip_ctx_f_title"),
     ),
     (
-        crate::ctx_ui::FIELD_ID_PROGRAM,
+        crate::ctx::ui::FIELD_ID_PROGRAM,
         TipSource::Key("tip_ctx_f_program"),
     ),
     (
-        crate::ctx_ui::FIELD_ID_ARGS,
+        crate::ctx::ui::FIELD_ID_ARGS,
         TipSource::Key("tip_ctx_f_args"),
     ),
     (
-        crate::ctx_ui::FIELD_ID_ICON,
+        crate::ctx::ui::FIELD_ID_ICON,
         TipSource::Key("tip_ctx_f_icon"),
     ),
     (
-        crate::ctx_ui::FIELD_ID_MATCH,
+        crate::ctx::ui::FIELD_ID_MATCH,
         TipSource::Key("tip_ctx_f_match"),
     ),
     (
-        crate::ctx_ui::FIELD_SCOPE,
+        crate::ctx::ui::FIELD_SCOPE,
         TipSource::Key("tip_ctx_f_scope"),
     ),
     (
-        crate::ctx_ui::FIELD_SELECTION,
+        crate::ctx::ui::FIELD_SELECTION,
         TipSource::Key("tip_ctx_selection"),
     ),
     (
-        crate::ctx_ui::FIELD_CONSOLE,
+        crate::ctx::ui::FIELD_CONSOLE,
         TipSource::Key("tip_ctx_f_console"),
     ),
     (
@@ -334,7 +337,7 @@ const TOOLS: [(usize, TipSource); 43] = [
         TipSource::Key("tip_automation_new"),
     ),
     (
-        crate::ctx_ui::ID_MASTER,
+        crate::ctx::ui::ID_MASTER,
         TipSource::Key("tip_ctx_master_live"),
     ),
     (crate::IDC_CTX_BUTTON, TipSource::Key("tip_ctx")),

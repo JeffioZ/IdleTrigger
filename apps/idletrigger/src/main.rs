@@ -157,7 +157,7 @@ use messages::{
     WM_ACTION_SHOW, WM_EXTERNAL_RELOAD, WM_FOCUSTIP_DISMISS, WM_IDLE_CANCEL, WM_IDLE_WARN,
     WM_IPC_REQUEST, WM_LOCK_NOTIFY, WM_PANEL_NEW_TASK, WM_REFRESH_THEME, WM_REFRESH_UI,
 };
-static THEME_REFRESH: theme_refresh::Requests = theme_refresh::Requests::new();
+static THEME_REFRESH: theme::refresh::Requests = theme::refresh::Requests::new();
 
 pub(crate) fn request_theme_repair_refresh() {
     enqueue_theme_refresh(true);
@@ -193,16 +193,11 @@ fn post_theme_refresh() {
 mod accessibility;
 mod appearance;
 mod automation;
-mod automation_picker;
-mod automation_rules;
-mod automation_ui;
 mod background_io;
 #[cfg(feature = "devtools")]
 mod capture;
 mod choice;
-mod ctx_ui;
-mod ctxexec;
-mod ctxmenu;
+mod ctx;
 #[cfg(feature = "devtools")]
 mod devtools;
 mod display;
@@ -227,17 +222,10 @@ mod reg;
 mod render_tests;
 mod runtime;
 mod selfupdate;
-mod settings_model;
-mod settings_pages;
-mod settings_ui;
+mod settings;
 mod single_instance;
 mod system;
 mod theme;
-mod theme_com;
-mod theme_contrast;
-mod theme_engine;
-mod theme_refresh;
-mod theme_repair;
 mod tooltips;
 mod tray;
 mod viewport;
@@ -427,10 +415,10 @@ fn refresh_language() {
     // The tray menu is rebuilt at popup time, so language changes apply on
     // the next right click without any explicit rebuild here.
     // Registry verb titles carry the locale: re-sync after the swap.
-    ctxmenu::sync("language");
-    settings_ui::refresh_language();
-    automation_ui::refresh_language();
-    ctx_ui::refresh_language();
+    ctx::menu::sync("language");
+    settings::ui::refresh_language();
+    automation::ui::refresh_language();
+    ctx::ui::refresh_language();
     tooltips::refresh_all(panel);
     refresh_status();
 }
@@ -508,14 +496,14 @@ fn main() {
         .nth(1)
         .is_some_and(|arg| arg == "ctx-selection")
     {
-        std::process::exit(ctxmenu::run());
+        std::process::exit(ctx::menu::run());
     }
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     // Registry verbs: `ctx copy <fmt> "<path>"` / `ctx rule <id> "<path>"`.
     // Runs before startup-flag filtering and the single-instance handshake so
     // Explorer paths or rule tokens starting with `--` are never stripped.
     if raw_args.first().is_some_and(|arg| arg == "ctx") {
-        std::process::exit(ctxexec::run_ctx(&raw_args[1..]));
+        std::process::exit(ctx::exec::run_ctx(&raw_args[1..]));
     }
     let (start_minimized, startup_delay, cli_args) = parse_startup_args(&raw_args);
     if !cli_args.is_empty() {
@@ -575,9 +563,9 @@ fn main() {
     log_line("IdleTrigger starting");
     // Publish the context-menu rules and self-heal their registry verbs
     // (stale EXE paths after a move, entries lost to external tools).
-    ctxexec::reload_rules();
+    ctx::exec::reload_rules();
     if loaded.load_error.is_none() && loaded.field_errors.is_none() {
-        ctxmenu::sync("startup");
+        ctx::menu::sync("startup");
     }
 
     // Restore a staged-update phase so the panel can offer "restart and
@@ -664,7 +652,7 @@ fn main() {
     automation::reload_rules();
     automation::spawn(data_location.state_file());
     theme::apply_to_all();
-    let theme_worker = theme_engine::spawn();
+    let theme_worker = theme::engine::spawn();
     spawn_config_watcher();
     #[cfg(feature = "devtools")]
     devtools::maybe_show_warning_preview();
@@ -707,7 +695,7 @@ fn main() {
 
     EXITING.store(true, Ordering::SeqCst);
     display_recovery::changed();
-    theme_engine::wake();
+    theme::engine::wake();
     system::unregister_all();
     // Keep an observable exit state until critical system recovery finishes.
     // The hidden window rejects commands while EXITING is set.
@@ -737,7 +725,7 @@ fn main() {
     // Wake cancels preparation/waits; queued operations are left unstarted.
     finish_worker_on_ui_thread(theme_worker);
     // Likewise, never terminate between stopping and restoring Explorer.
-    ctx_ui::finish_classic_restart();
+    ctx::ui::finish_classic_restart();
     tray::remove();
     log_line("IdleTrigger exited");
 }
@@ -862,7 +850,7 @@ unsafe extern "system" fn hidden_proc(
                 LRESULT(0)
             }
             WM_TIMER if wparam.0 == LOCK_POLL_TIMER => {
-                ctx_ui::refresh_classic_restart();
+                ctx::ui::refresh_classic_restart();
                 // Lock-key sampling must stay on this message-pumping thread.
                 popups::poll();
                 // The countdown card never takes focus, so its Esc escape
@@ -925,10 +913,10 @@ unsafe extern "system" fn hidden_proc(
                     // Do not open another modal dialog from this refresh.
                     return LRESULT(0);
                 }
-                ctx_ui::refresh_classic_restart();
-                settings_ui::refresh_location_status();
+                ctx::ui::refresh_classic_restart();
+                settings::ui::refresh_location_status();
                 refresh_update_button();
-                settings_ui::refresh_update_status();
+                settings::ui::refresh_update_status();
                 // Apply execution-state and panel updates before any modal
                 // dialog can block the UI thread on an unattended machine.
                 apply_stay_awake();
@@ -1035,12 +1023,12 @@ unsafe extern "system" fn hidden_proc(
                 LRESULT(0)
             }
             windows::Win32::UI::WindowsAndMessaging::WM_TIMECHANGE => {
-                theme_engine::wake();
+                theme::engine::wake();
                 LRESULT(0)
             }
             windows::Win32::UI::WindowsAndMessaging::WM_SETTINGCHANGE => {
                 dpi::refresh_text_scale();
-                if theme_contrast::refresh() || theme::is_color_set_change(lparam.0) {
+                if theme::contrast::refresh() || theme::is_color_set_change(lparam.0) {
                     request_theme_refresh();
                 }
                 LRESULT(0)
@@ -1065,7 +1053,7 @@ unsafe extern "system" fn hidden_proc(
                     on_toggle(IDC_NOSLEEP);
                 } else if id == system::HOTKEY_IDS[3] {
                     log_line("hotkey: manual theme switch");
-                    theme_engine::manual_switch();
+                    theme::engine::manual_switch();
                 }
                 LRESULT(0)
             }
@@ -1287,7 +1275,7 @@ unsafe extern "system" fn panel_proc(
     guarded_proc("panel", hwnd_, msg, wparam, lparam, move || unsafe {
         match msg {
             WM_PANEL_NEW_TASK => {
-                automation_ui::show_template(wparam.0);
+                automation::ui::show_template(wparam.0);
                 LRESULT(0)
             }
             WM_CLOSE => {
@@ -1423,16 +1411,16 @@ unsafe extern "system" fn panel_proc(
                             );
                         }
                     } else {
-                        automation_ui::show_template_menu(button, hwnd_, IDC_AUTOMATION_NEW);
+                        automation::ui::show_template_menu(button, hwnd_, IDC_AUTOMATION_NEW);
                     }
                 } else if code == IDC_MANAGE_BUTTON {
-                    automation_ui::show();
+                    automation::ui::show();
                 } else if code == IDC_CTX_BUTTON {
-                    ctx_ui::show();
+                    ctx::ui::show();
                 } else if code == IDC_SETTINGS_BUTTON {
-                    settings_ui::show();
+                    settings::ui::show();
                 } else if code == IDC_APPEARANCE {
-                    settings_ui::show_appearance();
+                    settings::ui::show_appearance();
                 } else if code == IDC_SCREEN_ENABLE {
                     let before = toggle_value(code);
                     if !before
@@ -1442,7 +1430,7 @@ unsafe extern "system" fn panel_proc(
                                 || c.lock_keys_scroll_enabled
                         })
                     {
-                        settings_ui::configure_notification_keys();
+                        settings::ui::configure_notification_keys();
                         return LRESULT(0);
                     }
                     if let Err(error) = edit_config(|config| config.lock_keys_enabled = !before) {
@@ -1458,15 +1446,15 @@ unsafe extern "system" fn panel_proc(
                 } else if code == IDC_THEME_ENABLE {
                     let before = toggle_value(code);
                     crate::tooltips::set_suppressed(true);
-                    theme_engine::toggle_enabled();
+                    theme::engine::toggle_enabled();
                     arm_switch_flights(&[(code, before)]);
                     refresh_checkboxes();
                     refresh_status();
                     invalidate_control(IDC_THEME_ENABLE);
                 } else if code == IDC_THEME_SWITCH {
-                    theme_engine::manual_switch();
+                    theme::engine::manual_switch();
                 } else if code == IDC_THEME_REPAIR {
-                    theme_engine::repair();
+                    theme::engine::repair();
                     // Surface the "repairing…" state right away: the DWM
                     // round plus its broadcasts take seconds to finish.
                     refresh_status();
@@ -1480,12 +1468,12 @@ unsafe extern "system" fn panel_proc(
                     // Clicking the armed snooze again cancels it, mirroring
                     // the header cancel link.
                     if SNOOZE_ARMED_CHIP.load(Ordering::SeqCst) == code {
-                        theme_engine::snooze_cancel();
+                        theme::engine::snooze_cancel();
                     } else {
                         match code {
-                            IDC_THEME_SNOOZE_30M => theme_engine::snooze(30),
-                            IDC_THEME_SNOOZE_1H => theme_engine::snooze(60),
-                            _ => theme_engine::snooze_until_morning(),
+                            IDC_THEME_SNOOZE_30M => theme::engine::snooze(30),
+                            IDC_THEME_SNOOZE_1H => theme::engine::snooze(60),
+                            _ => theme::engine::snooze_until_morning(),
                         }
                         let previous = SNOOZE_ARMED_CHIP.swap(code, Ordering::SeqCst);
                         if previous != code {
@@ -1495,7 +1483,7 @@ unsafe extern "system" fn panel_proc(
                     }
                     refresh_status();
                 } else if code == IDC_THEME_SNOOZE_CANCEL {
-                    theme_engine::snooze_cancel();
+                    theme::engine::snooze_cancel();
                     refresh_status();
                 } else if code == IDC_UPDATE_BUTTON {
                     update_prompt_and_begin();
@@ -1583,16 +1571,17 @@ fn pre_translate_dialog(msg: &windows::Win32::UI::WindowsAndMessaging::MSG) -> b
         if root.is_invalid() {
             return false;
         }
-        if ctx_ui::handle_key(root, msg.wParam.0) || automation_ui::handle_key(root, msg.wParam.0) {
+        if ctx::ui::handle_key(root, msg.wParam.0) || automation::ui::handle_key(root, msg.wParam.0)
+        {
             return true;
         }
-        let default = ctx_ui::default_button(root)
-            .or_else(|| automation_ui::default_button(root))
+        let default = ctx::ui::default_button(root)
+            .or_else(|| automation::ui::default_button(root))
             .or_else(|| {
                 (root
                     == crate::kit::registry::hwnd_of(crate::kit::registry::Kind::Settings)
                         .unwrap_or_default())
-                .then(settings_ui::default_button)
+                .then(settings::ui::default_button)
             })
             .or_else(|| {
                 (root == warning::hwnd_of_warning())
@@ -1637,7 +1626,7 @@ fn pre_translate_dialog(msg: &windows::Win32::UI::WindowsAndMessaging::MSG) -> b
                 }
                 true
             }
-            _ => automation_ui::weekday_key(root, msg.wParam.0),
+            _ => automation::ui::weekday_key(root, msg.wParam.0),
         }
     }
 }
@@ -2035,7 +2024,7 @@ fn create_windows() {
             scale(LINK_BOX_H),
         );
         BTN_THEME_SNOOZE_CANCEL.store(snooze_cancel.0 as isize, Ordering::SeqCst);
-        if theme_engine::snooze_deadline().is_none() {
+        if theme::engine::snooze_deadline().is_none() {
             let _ = ShowWindow(snooze_cancel, SW_HIDE);
         }
         owner_button(
@@ -2791,7 +2780,7 @@ pub(crate) fn active_modal_window() -> Option<HWND> {
         crate::kit::registry::hwnd_of(Kind::ProcessPicker),
         Some(unsafe {
             windows::Win32::UI::WindowsAndMessaging::GetAncestor(
-                automation_ui::editor_hwnd(),
+                automation::ui::editor_hwnd(),
                 windows::Win32::UI::WindowsAndMessaging::GA_ROOT,
             )
         }),
@@ -2884,8 +2873,8 @@ fn open_update_notes() {
 /// Consume worker results on the UI thread. Never hold queue locks while
 /// changing controls or opening a dialog (which can pump more messages).
 fn finish_theme_requests() {
-    use theme_engine::Completion;
-    let completions = theme_engine::take_completions();
+    use theme::engine::Completion;
+    let completions = theme::engine::take_completions();
     for completion in completions {
         match completion {
             Completion::Switch(Err(error)) => {
@@ -2894,20 +2883,20 @@ fn finish_theme_requests() {
             }
             Completion::Switch(Ok(())) => {}
             Completion::Appearance(result) => {
-                crate::settings_ui::refresh_appearance_state();
+                crate::settings::ui::refresh_appearance_state();
                 if let Err(error) = result {
                     crate::warn_dialog("", &crate::t_args("theme_appearance_failed", &[&error]));
                 }
             }
             Completion::Restore(id, sides) => {
-                crate::settings_ui::finish_appearance_restore(id, sides);
+                crate::settings::ui::finish_appearance_restore(id, sides);
             }
             Completion::Repair(result) => {
                 crate::request_theme_repair_refresh();
                 match result {
                     Ok(()) => {
                         crate::log_line("theme repair completed");
-                        theme_engine::show_notice(crate::t_pub("theme_repair_done"));
+                        theme::engine::show_notice(crate::t_pub("theme_repair_done"));
                     }
                     Err(error) => {
                         crate::log_line(&format!("theme repair failed: {error}"));
@@ -2928,7 +2917,7 @@ pub fn update_prompt_and_begin() {
     }
     selfupdate::begin_update(version);
     refresh_update_button();
-    settings_ui::refresh_update_status();
+    settings::ui::refresh_update_status();
 }
 
 /// One-click update from an explicit manual check (may be a prerelease).
@@ -2938,7 +2927,7 @@ fn update_prompt_offer(offer: selfupdate::UpdateOffer) {
     }
     selfupdate::begin_update_offer(offer);
     refresh_update_button();
-    settings_ui::refresh_update_status();
+    settings::ui::refresh_update_status();
 }
 
 fn confirm_update_dialog(version: &str, prerelease: bool) -> bool {
@@ -3027,10 +3016,10 @@ fn hot_reload_config() -> Result<(), String> {
         sync_timed_with_manual();
     }
     apply_language(&config.language);
-    ctxmenu::sync("reload");
-    ctx_ui::refresh_config_state();
-    automation_ui::refresh_config_state();
-    theme_engine::wake();
+    ctx::menu::sync("reload");
+    ctx::ui::refresh_config_state();
+    automation::ui::refresh_config_state();
+    theme::engine::wake();
     sync_logging();
     system::unregister_all();
     if config.hotkeys_enabled {
@@ -3320,12 +3309,12 @@ fn refresh_status() {
         cfg_map(|c| c.lock_keys_enabled),
     );
     invalidate_control(IDC_SCREEN_ENABLE);
-    automation_ui::refresh_runtime_state();
+    automation::ui::refresh_runtime_state();
     // Cancel chips are only visible while their row has something armed. An
     // expired preset must also lose its accent outline: the chip never
     // repaints on its own, so invalidate it when the marker is cleared.
     let timed_armed = timed_nosleep_state().is_some();
-    let snooze_armed = theme_engine::snooze_deadline().is_some();
+    let snooze_armed = theme::engine::snooze_deadline().is_some();
     let automatic_theme = cfg_map(|c| c.theme_switch_enabled);
     for id in [
         IDC_THEME_SNOOZE_30M,
@@ -3435,23 +3424,23 @@ fn theme_schedule_text() -> String {
     // A running repair owns the line: the operation takes seconds (theme
     // apply plus system notifications), so an instantly visible state beats
     // a short-lived completion notice.
-    if theme_engine::repair_running() {
+    if theme::engine::repair_running() {
         return t("theme_repair_started");
     }
-    if let Some(notice) = theme_engine::active_notice() {
+    if let Some(notice) = theme::engine::active_notice() {
         return notice;
     }
     if !cfg_map(|c| c.theme_switch_enabled) {
         return t("theme_schedule_disabled");
     }
-    if let Some(manual) = theme_engine::manual_override_status() {
+    if let Some(manual) = theme::engine::manual_override_status() {
         return manual;
     }
     // Battery dark outranks the schedule and its snooze, after manual intent.
     if battery_dark_forced() {
         return t("theme_schedule_battery_dark");
     }
-    match theme_engine::snooze_deadline_text() {
+    match theme::engine::snooze_deadline_text() {
         Some(until) => t_args("theme_schedule_snoozed_line", &[&until]),
         None => theme_schedule_summary(false),
     }
@@ -3494,7 +3483,7 @@ fn theme_schedule_summary(short: bool) -> String {
         }
     };
     if mode == "sunrise" {
-        match theme_engine::solar_window(ip_enabled) {
+        match theme::engine::solar_window(ip_enabled) {
             Some((rise, set)) => {
                 let times = [
                     format!("{:02}:{:02}", rise / 60, rise % 60),
@@ -3510,7 +3499,7 @@ fn theme_schedule_summary(short: bool) -> String {
                         "theme_schedule_sunrise_format",
                         &[times[0].as_str(), times[1].as_str()],
                     );
-                    let source = t(theme_engine::location(ip_enabled).2);
+                    let source = t(theme::engine::location(ip_enabled).2);
                     t_args("theme_schedule_source_format", &[&schedule, &source])
                 }
             }
@@ -3778,7 +3767,7 @@ fn refresh_battery() {
         if GetSystemPowerStatus(&mut status).is_ok() {
             let old_ac = ON_AC.swap(status.ACLineStatus != 0, Ordering::SeqCst);
             if old_ac != (status.ACLineStatus != 0) {
-                theme_engine::wake();
+                theme::engine::wake();
             }
             let percent = if status.BatteryLifePercent <= 100 {
                 status.BatteryLifePercent as i32
@@ -4411,7 +4400,7 @@ mod config_transaction_tests {
 
         // Rejected external edits must not publish fallback switches, clear
         // rule caches, or advance the source baseline used for conflict checks.
-        let previous_ctx_rules = crate::runtime::lock(&ctxexec::CTX_RULES).clone();
+        let previous_ctx_rules = crate::runtime::lock(&ctx::exec::CTX_RULES).clone();
         for invalid in [
             "nosleep_enabled = \"false\"\n",
             "ctx_menu_enabled = \"true\"\n",
@@ -4433,7 +4422,7 @@ mod config_transaction_tests {
                 Some(saved.as_str())
             );
             assert_eq!(
-                *crate::runtime::lock(&ctxexec::CTX_RULES),
+                *crate::runtime::lock(&ctx::exec::CTX_RULES),
                 previous_ctx_rules
             );
             assert_eq!(std::fs::read_to_string(&path).unwrap(), invalid);
