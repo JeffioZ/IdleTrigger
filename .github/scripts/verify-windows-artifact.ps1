@@ -72,4 +72,8 @@ foreach ($marker in 'Microsoft.Windows.Common-Controls', 'PerMonitorV2', 'True/P
     if (!$text.Contains($marker)) { throw "Missing embedded manifest marker: $marker" }
 }
 if ($text.Contains('IDLETRIGGER_DEVTOOLS')) { throw 'Diagnostic switches found in release artifact' }
+$softBudgetBytes = if ($Architecture -eq 'x64') { 2306867 } else { 1887437 } # ~2.2 MiB / ~1.8 MiB
+if ($bytes.Length -gt $softBudgetBytes) {
+    Write-Warning "Artifact size ($($bytes.Length) bytes) exceeded soft budget ($softBudgetBytes bytes) for $Architecture"
+}
 Write-Output "Verified $Architecture $Version ($($bytes.Length) bytes): $($imports -join ', ')"
