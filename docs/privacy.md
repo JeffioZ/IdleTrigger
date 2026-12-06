@@ -1,8 +1,8 @@
 # Privacy / 隐私
 
-IdleTrigger runs entirely on your PC and makes no telemetry, crash-reporting, or analytics requests. There is no account, no machine identifier, and no usage statistics. Everything the app stores — the TOML configuration and the optional log file — stays in the per-user data folder.
+IdleTrigger runs entirely on your PC and makes no telemetry, crash-reporting, or analytics requests. There is no account, no machine identifier, and no usage statistics. Everything the app stores — configuration, task state, and optional logs — stays in the per-user data folder.
 
-IdleTrigger 完全运行在本机，不含遥测、崩溃上报或分析统计；没有账号、机器标识或使用统计。程序保存的所有内容（TOML 配置与可选日志）都留在用户数据文件夹内。
+IdleTrigger 完全运行在本机，不含遥测、崩溃上报或分析统计；没有账号、机器标识或使用统计。程序保存的所有内容（配置、任务状态与可选日志）都留在用户数据文件夹内。
 
 ## Network use / 联网行为
 
@@ -24,8 +24,8 @@ Those services see what any HTTPS request from your PC reveals — your IP addre
 
 ## Local data and system changes / 本地数据与系统改动
 
-- The configuration lives in `config.toml` inside the per-user data folder `%LOCALAPPDATA%\IdleTrigger`; the optional `app.log` is written there only while logging is enabled. The first launch moves any legacy EXE-adjacent data files into this folder and removes the originals. Deleting the EXE folder plus the data folder removes the app together with its data.
-- 配置保存在用户数据目录 `%LOCALAPPDATA%\IdleTrigger` 的 `config.toml`；可选的 `app.log` 仅在启用日志时写入该目录。首次启动会把 EXE 旁的历史数据文件自动迁入该目录并删除原件。删除 EXE 目录与数据目录即可同时移除程序与数据。
+- The configuration (`config.toml`), runtime task state (`state.json`), and optional `app.log` / `panic.txt` live inside the per-user data folder `%LOCALAPPDATA%\IdleTrigger`; `app.log` is written only while logging is enabled. The first launch moves any legacy EXE-adjacent data files into this folder and removes the originals. Deleting the EXE folder plus the data folder removes the app together with its data.
+- 配置（`config.toml`）、运行态任务记录（`state.json`）以及可选的 `app.log` / `panic.txt` 均保存在用户数据目录 `%LOCALAPPDATA%\IdleTrigger`；其中 `app.log` 仅在启用日志时写入。首次启动会把 EXE 旁的历史数据文件自动迁入该目录并删除原件。删除 EXE 目录与数据目录即可同时移除程序与数据。
 - Enabling **Start with Windows** adds a per-user Run entry to the registry, and the Explorer context-menu enhancement registers its entries in the registry as well.
 - 启用「开机自启」会在注册表写入当前用户的 Run 项；资源管理器右键增强同样通过注册表注册条目。
 

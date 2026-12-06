@@ -18,7 +18,7 @@ IdleTrigger 使用 Rust 1.95+（见 workspace `rust-version`）、原生 Win32 �
 | `paint.rs`, `nativeform.rs`, `choice.rs`, `list_style.rs`, `dpi.rs`, `viewport.rs`, `accessibility.rs`, `tooltips.rs` | Shared native controls and accessibility / 共享原生控件及辅助功能 |
 | `theme/`, `display_recovery.rs`, `iplocate.rs`, `gpu_activity.rs`, `display.rs` | Themes (`mod.rs`, `engine.rs`, `repair.rs`, `com.rs`, `contrast.rs`, `refresh.rs`), display recovery, and platform detection / 主题、显示拓扑恢复及平台检测 |
 | `appearance.rs`, `background_io.rs` | Wallpaper/pointer application and restore; bounded read-only preparation / 壁纸与指针应用、恢复，以及有等待上限的只读准备工作 |
-| `net.rs`, `reg.rs` | Shared WinHTTP session/download transport and 64-bit registry reads / 共享 WinHTTP 会话与下载传输、显式 64 位注册表读取 |
+| `net.rs`, `reg.rs` | Shared WinHTTP session/download transport and registry reads (optional 64-bit view) / 共享 WinHTTP 会话与下载传输、注册表读取（可选 64 位视图） |
 | `system.rs`, `single_instance.rs`, `ipc.rs` | System actions, instance ownership, CLI and named-pipe IPC / 系统操作、单实例、CLI 与命名管道通信 |
 | `selfupdate.rs` | GitHub-Releases self-update (check, verify, replace, restart) / 基于 GitHub Releases 的自更新（检查、校验、替换与重启） |
 | `devtools.rs`, `capture.rs`, `render_tests/` | Feature-gated diagnostics/captures and UI regression tests / 特性门控诊断截图与 UI 回归测试 |
@@ -64,9 +64,9 @@ cargo test --locked --workspace --all-features --target i686-pc-windows-msvc
 pwsh -NoProfile -File build/build.ps1 -Architecture all
 ```
 
-Use `pwsh -NoProfile -File build/build.ps1` for x64, `-Architecture x86` for x86, or `-Architecture all` for both. Run and deliver only `dist/IdleTrigger-x64.exe` and `dist/IdleTrigger-x86.exe`. The script works from any working directory and preserves runtime configuration. Exit the executable in `dist` before replacing it.
+Use `pwsh -NoProfile -File build/build.ps1` for x64, `-Architecture x86` for x86, or `-Architecture all` for both. Run and deliver only `dist/IdleTrigger-x64.exe` and `dist/IdleTrigger-x86.exe`. The script works from any working directory. Exit the executable in `dist` before replacing it.
 
-日常执行 `pwsh -NoProfile -File build/build.ps1` 构建 x64；用 `-Architecture x86` 构建 x86，用 `-Architecture all` 构建双架构。统一运行和交付 `dist/IdleTrigger-x64.exe`、`dist/IdleTrigger-x86.exe`，不要从缓存目录运行。脚本可从任意工作目录调用，不覆盖运行配置；替换前退出 `dist` 中正在运行的程序。
+日常执行 `pwsh -NoProfile -File build/build.ps1` 构建 x64；用 `-Architecture x86` 构建 x86，用 `-Architecture all` 构建双架构。统一运行和交付 `dist/IdleTrigger-x64.exe`、`dist/IdleTrigger-x86.exe`，不要从缓存目录运行。脚本可从任意工作目录调用；替换前退出 `dist` 中正在运行的程序。
 
 `.cargo/config.toml` pins the default target to x64, the Cargo cache to `target/`, and enables static CRT linking. Plain `cargo build --release` shares the explicit x64 build directory. Architecture, profile, `deps`, `build`, and `.fingerprint` subdirectories are Cargo-managed caches. Do not create tool-specific output directories or override `CARGO_TARGET_DIR` / `--target-dir`. Diagnostic builds stay in `target/`; the build script copies only normal Release executables into `dist/`.
 

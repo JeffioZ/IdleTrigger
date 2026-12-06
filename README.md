@@ -2,7 +2,7 @@
 
 <h1>IdleTrigger</h1>
 
-<p><strong>Lightweight, native Windows power automation in one portable EXE.</strong></p>
+<p><strong>Lightweight, native Windows power automation in one standalone EXE.</strong></p>
 
 <p>Keep work running, respond to real input inactivity,<br>and automate power or Windows themes by time and process.</p>
 
@@ -24,8 +24,8 @@
 
 ## 🪟 Native Control Panel
 
-<p align="center"><sub>Adapts to Windows light/dark mode and display DPI.<br>
-Native controls support keyboard navigation and preserve edits when display DPI changes.</sub></p>
+<p align="center"><sub>Left-click the tray icon for instant access.<br>
+Adapts to Windows light/dark mode and display DPI, with full keyboard navigation.</sub></p>
 
 <p align="center"><img src="docs/images/panel-en-light.png" alt="IdleTrigger control panel in English light mode" width="420"></p>
 
@@ -46,14 +46,14 @@ See the [screenshot gallery](docs/screenshots.md) for the panel and context-menu
 
 | | Capability | Built for |
 | --- | --- | --- |
-| ⚡ | **Stay Awake** | Downloads, renders, backups, and remote sessions that must keep running; timed presets expire automatically. |
-| ⏱️ | **Idle Actions** | Lock, sleep, hibernate, shut down, restart, or turn the display off after real keyboard and mouse inactivity. |
-| 🔁 | **Automatic Tasks** | Create tasks directly from the panel: process-based wakefulness, work hours, nightly shutdown, low-battery hibernation, or delayed shutdown/sleep. Review and save each template before it takes effect. |
-| 📂 | **Explorer Context Menu** | Copy the complete selection in six formats; manage custom rules with single-item, per-item, or batch execution in one window. Copy tools and rules share an IdleTrigger submenu by default. See the [user guide](docs/user-guide.md#explorer-context-menu--资源管理器右键增强). |
-| 🌗 | **Day / Night** | Switch Windows themes by time or sunrise and sunset, optionally link wallpaper and cursor schemes, snooze a pending switch, and adapt to battery and fullscreen. |
-| 🔄 | **Self-Update** | Optional check whenever the control panel is shown, plus on-demand checks from the tray menu and Settings that open the update prompt directly; one confirm downloads, SHA-256-verifies, installs, and restarts for you, with a link to the release notes. |
+| ⚡ | **Stay Awake** | Keep downloads, renders, backups, and remote sessions running; timed presets expire automatically. |
+| ⏱️ | **Idle Actions** | Lock, sleep, hibernate, shut down, restart, or turn off the display after real keyboard and mouse inactivity. |
+| 🔁 | **Automatic Tasks** | Automate power actions by process, schedule, or battery level using editable templates right from the panel. |
+| 📂 | **Explorer Context Menu** | Copy full multi-selections in six formats and run custom single, per-item, or batch rules ([context-menu guide](docs/user-guide.md#explorer-context-menu)). |
+| 🌗 | **Day / Night** | Switch Windows themes by schedule or sunrise/sunset, with optional wallpaper/cursor linkage, snooze, and fullscreen pause. |
+| 🔄 | **Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; one confirm downloads, SHA-256-verifies, and restarts. |
 
-**Small by design:** IdleTrigger is a portable native Win32 app for Windows 10 / Windows Server 2016 or later. It needs no installer, service, WebView, simulated input, or extra runtime. Settings stay in a readable TOML file in the per-user data folder.
+**Small by design:** IdleTrigger is a standalone native Win32 app for Windows 10 / Windows Server 2016 or later. It needs no installer, service, WebView, simulated input, or extra runtime. Settings stay in a readable TOML file in the per-user data folder.
 
 > **System requirements:** Windows 10 1607 / Server 2016 or later (x64 or x86).
 > 1607 is the practical floor because per-monitor DPI APIs require it; the theme title-bar
@@ -74,8 +74,6 @@ See the [screenshot gallery](docs/screenshots.md) for the panel and context-menu
 | 🛠️ | [Development guide](docs/development.md) — architecture, builds, verification, and diagnostics |
 | 🔒 | [Privacy statement](docs/privacy.md) — the only two network features and what stays on your PC |
 | 🗂️ | [Documentation index](docs/README.md) — full doc list, screenshots, and release checklist |
-
-Local builds: run `pwsh -NoProfile -File build/build.ps1` and launch `dist/IdleTrigger-x64.exe`; add `-Architecture all` for both architectures. `target/` is the Cargo cache, not the normal run directory.
 
 ## 🤝 Credits
 
