@@ -1,8 +1,9 @@
 //! IP geolocation via ipwho.is over WinHTTP without an extra HTTP crate.
 //! Success caches for 24 hours in memory; failures retry after 30 minutes.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{LazyLock, Mutex};
+use std::time::Instant;
 
 #[derive(Clone)]
 struct Location {
@@ -11,6 +12,9 @@ struct Location {
 }
 
 static CACHE: Mutex<Option<Location>> = Mutex::new(None);
+// Monotonic seconds since EPOCH (+1 so 0 remains the "never happened" sentinel);
+// immune to wall-clock jumps that would pin the cache or failure backoff.
+static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 static LAST_SUCCESS: AtomicI64 = AtomicI64::new(0);
 static LAST_FAILURE: AtomicI64 = AtomicI64::new(0);
 static QUERYING: AtomicBool = AtomicBool::new(false);
@@ -19,10 +23,11 @@ const SUCCESS_TTL_SECS: i64 = 24 * 60 * 60;
 const FAILURE_RETRY_SECS: i64 = 30 * 60;
 
 fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    EPOCH.elapsed().as_secs() as i64 + 1
+}
+
+fn within_window(stamp: i64, now: i64, window: i64) -> bool {
+    stamp > 0 && now.saturating_sub(stamp) < window
 }
 
 /// Returns cached or freshly fetched coordinates; None when unavailable and
@@ -33,7 +38,7 @@ fn resolve() -> Option<(f64, f64)> {
     if let Some(hit) = cached() {
         return Some(hit);
     }
-    if now - LAST_FAILURE.load(Ordering::SeqCst) < FAILURE_RETRY_SECS {
+    if within_window(LAST_FAILURE.load(Ordering::SeqCst), now, FAILURE_RETRY_SECS) {
         return None;
     }
     let Some(location) = fetch_ipwho() else {
@@ -51,8 +56,11 @@ pub fn request() -> Option<(f64, f64)> {
     if let Some(hit) = cached() {
         return Some(hit);
     }
-    if now_secs() - LAST_FAILURE.load(Ordering::SeqCst) < FAILURE_RETRY_SECS
-        || QUERYING.swap(true, Ordering::SeqCst)
+    if within_window(
+        LAST_FAILURE.load(Ordering::SeqCst),
+        now_secs(),
+        FAILURE_RETRY_SECS,
+    ) || QUERYING.swap(true, Ordering::SeqCst)
     {
         return None;
     }
@@ -105,7 +113,7 @@ pub fn status() -> Status {
         Status::Resolved(label)
     } else if QUERYING.load(Ordering::SeqCst) {
         Status::Querying
-    } else if LAST_FAILURE.load(Ordering::SeqCst) != 0 {
+    } else if LAST_FAILURE.load(Ordering::SeqCst) > 0 {
         Status::Failed
     } else {
         Status::NotRequested
@@ -113,8 +121,11 @@ pub fn status() -> Status {
 }
 
 fn cached_location() -> Option<Location> {
-    let now = now_secs();
-    if now - LAST_SUCCESS.load(Ordering::SeqCst) < SUCCESS_TTL_SECS {
+    if within_window(
+        LAST_SUCCESS.load(Ordering::SeqCst),
+        now_secs(),
+        SUCCESS_TTL_SECS,
+    ) {
         crate::runtime::lock(&CACHE).clone()
     } else {
         None

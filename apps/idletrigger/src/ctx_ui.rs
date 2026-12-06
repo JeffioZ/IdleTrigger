@@ -99,7 +99,7 @@ const ID_OPTIONS_STATUS: usize = 760;
 const ID_TOGGLE: usize = 761;
 const ID_EDITOR_GUIDE: usize = 762;
 const ID_PREVIEW_CARD: usize = 763;
-const WM_CTX_PRESET: u32 = 0x800C;
+const WM_CTX_PRESET: u32 = crate::messages::WM_CTX_PRESET;
 const VIEW_LIST: usize = 0;
 const VIEW_EDIT: usize = 1;
 const VIEW_OPTIONS: usize = 2;
@@ -551,6 +551,7 @@ fn select_view(view: usize) {
     crate::choice::close(false);
     crate::tooltips::dismiss_focus_tip(unsafe { GetFocus() });
     let window = mgr();
+    let _dpi = (!window.is_invalid()).then(|| crate::dpi::Scope::window(window));
     VIEW.store(view, Ordering::SeqCst);
     refresh_options();
     apply_view();
@@ -665,19 +666,138 @@ fn refresh_options() {
         }
     }
     unsafe {
-        let _ = EnableWindow(
-            get_dlg_item(mgr(), ID_CLASSIC),
-            !crate::settings_ui::classic_busy(),
-        );
+        let _ = EnableWindow(get_dlg_item(mgr(), ID_CLASSIC), !classic_busy());
     }
     set_text(
         ID_OPTIONS_STATUS,
-        &if crate::settings_ui::classic_busy() {
+        &if classic_busy() {
             crate::t_pub("ctx_classic_busy")
         } else {
-            crate::settings_ui::conflict_text()
+            conflict_text()
         },
     );
+}
+
+static CLASSIC_BUSY: AtomicBool = AtomicBool::new(false);
+static CLASSIC_RESULT: Mutex<Option<Result<(), String>>> = Mutex::new(None);
+static CLASSIC_WORKER: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+
+pub(crate) fn finish_classic_restart() {
+    let worker = crate::runtime::lock(&CLASSIC_WORKER).take();
+    if let Some(worker) = worker {
+        crate::finish_worker_on_ui_thread(worker);
+    }
+    if let Some(Err(error)) = crate::runtime::lock(&CLASSIC_RESULT).take() {
+        crate::log_line(&format!("Explorer restart failed during exit: {error}"));
+    }
+}
+
+pub(crate) fn refresh_classic_restart() {
+    let result = crate::runtime::lock(&CLASSIC_RESULT).take();
+    let Some(result) = result else {
+        return;
+    };
+    CLASSIC_BUSY.store(false, Ordering::SeqCst);
+    refresh_config_state();
+    if let Err(err) = result {
+        crate::warn_dialog("", &err);
+    }
+}
+
+fn classic_busy() -> bool {
+    CLASSIC_BUSY.load(Ordering::SeqCst)
+}
+
+/// One-line coexistence warning naming detected third-party menu managers;
+/// empty when none was found (no notice is shown at all then).
+fn conflict_text() -> String {
+    let hits = crate::ctxmenu::detect_conflicts();
+    if hits.is_empty() {
+        return String::new();
+    }
+    let names = hits
+        .iter()
+        .map(|hit| match hit.as_str() {
+            "nilesoft" => crate::t_pub("ctx_conflict_nilesoft"),
+            "openxx" => crate::t_pub("ctx_conflict_openxx"),
+            other => other.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    crate::t_args("ctx_conflict_warning", &[&names])
+}
+
+/// Instant action (not staged): the rollback switch applies or reverts the
+/// Windows 11 classic menu after an explicit confirmation, then restarts
+/// Explorer. The switch mirrors the registry, so it re-reads the state
+/// afterwards — a declined confirm snaps back visually.
+fn on_win11_classic_switch(hwnd: HWND) {
+    if CLASSIC_BUSY.load(Ordering::SeqCst) || !crate::system::is_windows_11() {
+        return;
+    }
+    let state = crate::ctxmenu::classic_state();
+    if state == crate::ctxmenu::ClassicState::Unavailable {
+        crate::warn_dialog("", &crate::t_pub("ctx_registry_failed"));
+        crate::settings_ui::sync_ctx_options();
+        refresh_config_state();
+        return;
+    }
+    let enable = state == crate::ctxmenu::ClassicState::Off;
+    let prompt = if enable {
+        crate::t_pub("ctx_win11_confirm_on")
+    } else {
+        crate::t_pub("ctx_win11_confirm_off")
+    };
+    let answer = unsafe {
+        MessageBoxW(
+            Some(hwnd),
+            PCWSTR(wide(&prompt).as_ptr()),
+            PCWSTR(wide(&crate::t_pub("settings_tab_ctx")).as_ptr()),
+            MB_YESNO
+                | windows::Win32::UI::WindowsAndMessaging::MB_ICONWARNING
+                | windows::Win32::UI::WindowsAndMessaging::MB_DEFBUTTON2,
+        )
+    };
+    if answer != IDYES {
+        crate::settings_ui::sync_ctx_options();
+        refresh_config_state();
+        return;
+    }
+    if let Err(err) = crate::ctxmenu::set_classic(enable) {
+        crate::warn_dialog("", &crate::t_args("ctx_classic_failed", &[&err]));
+        crate::settings_ui::sync_ctx_options();
+        refresh_config_state();
+        return;
+    }
+    if let Err(err) = crate::edit_config(|c| c.ctx_win11_classic = enable) {
+        // This is an action record, not a startup self-heal preference.
+        crate::log_line(&format!("ctx win11 flag save failed: {err}"));
+    }
+    CLASSIC_BUSY.store(true, Ordering::SeqCst);
+    let worker = std::thread::Builder::new()
+        .name("explorer-restart".into())
+        .spawn(|| {
+            let result = std::panic::catch_unwind(crate::ctxmenu::restart_explorer)
+                .unwrap_or_else(|_| Err(crate::t_pub("ctx_restart_failed")));
+            *crate::runtime::lock(&CLASSIC_RESULT) = Some(result);
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    Some(crate::hwnd(&crate::HIDDEN)),
+                    crate::WM_REFRESH_UI,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        });
+    match worker {
+        Ok(worker) => *crate::runtime::lock(&CLASSIC_WORKER) = Some(worker),
+        Err(_) => {
+            CLASSIC_BUSY.store(false, Ordering::SeqCst);
+            crate::warn_dialog("", &crate::t_pub("ctx_restart_failed"));
+        }
+    }
+    crate::settings_ui::sync_ctx_options();
+    refresh_config_state();
 }
 
 fn change_option(id: usize) {
@@ -711,10 +831,13 @@ fn change_option(id: usize) {
 }
 
 pub fn show() {
-    let _dpi = crate::dpi::Scope::window(crate::hwnd(&crate::PANEL));
     unsafe {
-        ensure_created();
+        {
+            let _dpi = crate::dpi::Scope::window(crate::hwnd(&crate::PANEL));
+            ensure_created();
+        }
         let window = mgr();
+        let _dpi = crate::dpi::Scope::window(window);
         if crate::runtime::lock(&DRAFT).is_none() {
             let selected = selected_index();
             refresh_list();
@@ -851,6 +974,8 @@ pub fn refresh_language() {
     set_text(ID_PROG_B, &crate::t_pub("ctx_field_browse"));
     set_text(ID_ICON_B, &crate::t_pub("ctx_field_browse"));
     set_text(ID_WORK_B, &crate::t_pub("ctx_field_browse"));
+    crate::nativeform::cue_banner(get_dlg_item(window, ID_ARGS_E), "ctx_cue_args");
+    crate::nativeform::cue_banner(get_dlg_item(window, ID_MATCH_E), "ctx_cue_match");
     let title = crate::t_pub("ctx_manager_title");
     unsafe {
         let _ = SetWindowTextW(window, PCWSTR(wide(&title).as_ptr()));
@@ -1594,7 +1719,7 @@ unsafe extern "system" fn mgr_proc(
                             LRESULT(0)
                         }
                         ID_CLASSIC if code == BN_CLICKED as usize => {
-                            crate::settings_ui::on_win11_classic_switch(hwnd);
+                            on_win11_classic_switch(hwnd);
                             refresh_options();
                             refresh_manager_status();
                             LRESULT(0)
@@ -2779,12 +2904,14 @@ fn apply_form() -> bool {
         return false;
     }
     if let Err(err) = crate::save_ctx_rules(&base, &prepared) {
-        set_valid(&err);
-        crate::warn_dialog("", &err);
-        // The config is already saved here (only the registry sync failed):
-        // refresh the displayed baseline so the next save compares against
-        // it instead of reporting a false external conflict.
-        refresh_list();
+        set_valid(err.message());
+        crate::warn_dialog("", err.message());
+        // Only refresh the displayed baseline when the config actually saved
+        // (registry sync failed); on a rejected external conflict or write
+        // error, keep the old baseline so a retry cannot silently overwrite.
+        if err.saved() {
+            refresh_list();
+        }
         return false;
     }
     *crate::runtime::lock(&DRAFT) = Some(prepared[position].clone());
@@ -2878,10 +3005,11 @@ fn begin_new_separator() {
     });
     let (prepared, _) = core_ctx::prepare_rules(rules);
     if let Err(err) = crate::save_ctx_rules(&base, &prepared) {
-        set_valid(&err);
-        crate::warn_dialog("", &err);
-        // Saved; only the registry sync failed — refresh the baseline.
-        refresh_list();
+        set_valid(err.message());
+        crate::warn_dialog("", err.message());
+        if err.saved() {
+            refresh_list();
+        }
         return;
     }
     let position = prepared.len() - 1;
@@ -2915,9 +3043,10 @@ fn toggle_selected() {
         return;
     }
     if let Err(error) = crate::save_ctx_rules(&base, &next) {
-        crate::warn_dialog("", &error);
-        // Saved; only the registry sync failed — refresh the baseline.
-        refresh_list();
+        crate::warn_dialog("", error.message());
+        if error.saved() {
+            refresh_list();
+        }
         return;
     }
     refresh_list();
@@ -2952,10 +3081,11 @@ fn delete_selected() {
     }
     rules.remove(index);
     if let Err(err) = crate::save_ctx_rules(&base, &rules) {
-        set_valid(&err);
-        crate::warn_dialog("", &err);
-        // Saved; only the registry sync failed — refresh the baseline.
-        refresh_list();
+        set_valid(err.message());
+        crate::warn_dialog("", err.message());
+        if err.saved() {
+            refresh_list();
+        }
         return;
     }
     *crate::runtime::lock(&DRAFT) = None;
@@ -2984,10 +3114,11 @@ fn move_selected(delta: i32) {
     }
     rules.swap(index, target as usize);
     if let Err(err) = crate::save_ctx_rules(&base, &rules) {
-        set_valid(&err);
-        crate::warn_dialog("", &err);
-        // Saved; only the registry sync failed — refresh the baseline.
-        refresh_list();
+        set_valid(err.message());
+        crate::warn_dialog("", err.message());
+        if err.saved() {
+            refresh_list();
+        }
         return;
     }
     *crate::runtime::lock(&DRAFT) = None;

@@ -779,7 +779,7 @@ pub fn sync(reason: &str) -> (bool, usize) {
         Ok(desired) => desired,
         Err(err) => {
             crate::log_line(&format!("ctx sync ({reason}) blocked: {err}"));
-            return registration_status();
+            return registration_status_locked();
         }
     };
     let mut failed = false;
@@ -835,7 +835,7 @@ pub fn sync(reason: &str) -> (bool, usize) {
         }
     }
     crate::log_line(&format!("ctx sync ({reason}): failed={failed}"));
-    registration_status()
+    registration_status_locked()
 }
 
 pub fn registration_healthy() -> bool {
@@ -858,7 +858,8 @@ pub fn registration_blocked() -> bool {
 }
 
 /// Count commands, including cascades; a container is never a rule.
-pub fn registration_status() -> (bool, usize) {
+/// Caller must hold `SYNC_LOCK`.
+fn registration_status_locked() -> (bool, usize) {
     let mut copy = false;
     let mut ids = std::collections::BTreeSet::new();
     for path in owned_keys() {

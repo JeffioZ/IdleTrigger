@@ -33,7 +33,7 @@ const MGR_TOGGLE: usize = 304;
 const MGR_DUPLICATE: usize = 305;
 /// Posted by the New-button flyout commit: opens the editor with the
 /// chosen template outside the popup teardown chain.
-const WM_MGR_TEMPLATE_OPEN: u32 = 0x800B;
+const WM_MGR_TEMPLATE_OPEN: u32 = crate::messages::WM_MGR_TEMPLATE_OPEN;
 const MGR_LIST_SURFACE: usize = 310;
 const MGR_TITLE: usize = 311;
 const MGR_NEXT: usize = 312;
@@ -306,7 +306,7 @@ const CBN_SELCHANGE: u16 = 1;
 const LBN_SELCHANGE: u16 = 1;
 const LBN_DBLCLK: u16 = 2;
 const BN_CLICKED: u16 = 0;
-pub(crate) const WM_APP_PICKER_DESC: u32 = 0x8000 + 1;
+pub(crate) const WM_APP_PICKER_DESC: u32 = crate::messages::WM_APP_PICKER_DESC;
 
 const EM_SETSEL_RAW: u32 = 0x00B1;
 const EM_GETSEL_RAW: u32 = 0x00B0;
@@ -2896,10 +2896,38 @@ unsafe extern "system" fn ed_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     LRESULT(1)
                 }
                 WM_CTLCOLORSTATIC => {
+                    let control = HWND(lparam.0 as *mut _);
+                    let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
+                    // Disabled EDIT controls send WM_CTLCOLORSTATIC rather than
+                    // WM_CTLCOLOREDIT; paint them on the disabled surface.
+                    if !IsWindowEnabled(control).as_bool() {
+                        let mut buffer = [0u16; 8];
+                        let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameW(
+                            control,
+                            &mut buffer,
+                        );
+                        if len > 0
+                            && String::from_utf16_lossy(&buffer[..len as usize])
+                                .eq_ignore_ascii_case("EDIT")
+                        {
+                            let p = theme::palette();
+                            let _ = windows::Win32::Graphics::Gdi::SetTextColor(
+                                hdc,
+                                COLORREF(p.disabled_text),
+                            );
+                            let _ = windows::Win32::Graphics::Gdi::SetBkColor(
+                                hdc,
+                                COLORREF(p.disabled_surface),
+                            );
+                            let (light, dark) = theme::surface_brush_pairs();
+                            let pair = if theme::is_dark() { dark } else { light };
+                            return LRESULT(pair.1.0 as isize);
+                        }
+                    }
                     // Go 3-tier labels: field labels SecondaryText, hints muted,
                     // titles PrimaryText, validation muted or danger-on-error.
                     let palette = theme::palette();
-                    let id = GetWindowLongPtrW(HWND(lparam.0 as *mut _), GWL_ID) as usize;
+                    let id = GetWindowLongPtrW(control, GWL_ID) as usize;
                     let muted = matches!(id, ED_NAME_HINT | ED_NO_OPTIONS);
                     let color = if id == ED_VALIDATION {
                         if EDIT_ERROR.load(Ordering::SeqCst) {
@@ -2919,7 +2947,6 @@ unsafe extern "system" fn ed_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                         // reserved for real secondary prose.
                         palette.text
                     };
-                    let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
                     let _ = windows::Win32::Graphics::Gdi::SetTextColor(hdc, COLORREF(color));
                     // Card grammar: labels riding a section card erase with
                     // the card face; the page/section titles and the

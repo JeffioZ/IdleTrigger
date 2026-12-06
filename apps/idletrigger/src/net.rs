@@ -2,9 +2,9 @@
 //!
 //! One process-lifetime session serves every request (update feed, checksums,
 //! release download, IP lookup), so AUTOMATIC_PROXY discovery (WPAD/PAC) is
-//! paid once instead of on every call. Requests run serialized behind one
-//! lock, which keeps per-call session settings (timeouts) stable; traffic is
-//! a few requests per day, so queuing never matters in practice.
+//! paid once instead of on every call. Per-call timeouts are applied to each
+//! request handle rather than the shared session, so concurrent requests
+//! (e.g. a release download alongside an IP lookup) never block each other.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -74,8 +74,8 @@ impl Drop for HandleGuard {
 /// threads into the static. The handle is never closed — the session lives
 /// for the process lifetime, like the CRT's Winsock bootstrap.
 struct SessionHandle(*mut core::ffi::c_void);
-// SAFETY: the handle is only created and used behind TRANSPORT's lock, never
-// mutated concurrently.
+// SAFETY: WinHTTP session handles are thread-safe for concurrent
+// WinHttpConnect/WinHttpOpenRequest calls; TRANSPORT only guards lazy init.
 unsafe impl Send for SessionHandle {}
 unsafe impl Sync for SessionHandle {}
 
@@ -85,7 +85,8 @@ fn lock_transport() -> MutexGuard<'static, Option<SessionHandle>> {
     TRANSPORT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn session_handle(slot: &mut Option<SessionHandle>) -> Result<*mut core::ffi::c_void, NetError> {
+fn shared_session() -> Result<*mut core::ffi::c_void, NetError> {
+    let mut slot = lock_transport();
     if let Some(handle) = slot.as_ref() {
         return Ok(handle.0);
     }
@@ -122,9 +123,6 @@ fn open_get_request(
     timeouts: Timeouts,
 ) -> Result<OpenRequest, NetError> {
     unsafe {
-        WinHttpSetTimeouts(session, timeouts.0, timeouts.1, timeouts.2, timeouts.3)
-            .map_err(|error| NetError::Network(error.to_string()))?;
-
         let url_wide: Vec<u16> = url.encode_utf16().collect();
         let mut parts = URL_COMPONENTS {
             dwStructSize: std::mem::size_of::<URL_COMPONENTS>() as u32,
@@ -184,6 +182,8 @@ fn open_get_request(
         if request.0.is_null() {
             return Err(NetError::Network("WinHttpOpenRequest failed".into()));
         }
+        WinHttpSetTimeouts(request.0, timeouts.0, timeouts.1, timeouts.2, timeouts.3)
+            .map_err(|error| NetError::Network(error.to_string()))?;
         WinHttpSendRequest(request.0, None, None, 0, 0, 0)
             .map_err(|error| NetError::Network(error.to_string()))?;
         WinHttpReceiveResponse(request.0, std::ptr::null_mut())
@@ -263,8 +263,7 @@ pub(crate) fn http_get(
     timeouts: Timeouts,
     max_bytes: usize,
 ) -> Result<HttpResponse, NetError> {
-    let mut transport = lock_transport();
-    let session = session_handle(&mut transport)?;
+    let session = shared_session()?;
     let opened = open_get_request(session, url, timeouts)?;
     let request = opened.request.0;
     unsafe {
@@ -272,8 +271,10 @@ pub(crate) fn http_get(
         let mut body = Vec::new();
         loop {
             let mut available: u32 = 0;
-            if WinHttpQueryDataAvailable(request, &mut available).is_err() {
-                return Err(NetError::Network("WinHttpQueryDataAvailable failed".into()));
+            if let Err(error) = WinHttpQueryDataAvailable(request, &mut available) {
+                return Err(NetError::Network(format!(
+                    "WinHttpQueryDataAvailable failed: {error}"
+                )));
             }
             if available == 0 {
                 break;
@@ -283,10 +284,15 @@ pub(crate) fn http_get(
             }
             let mut chunk = vec![0u8; available as usize];
             let mut read: u32 = 0;
-            if WinHttpReadData(request, chunk.as_mut_ptr().cast(), available, &mut read).is_err()
-                || read == 0
+            if let Err(error) =
+                WinHttpReadData(request, chunk.as_mut_ptr().cast(), available, &mut read)
             {
-                return Err(NetError::Network("WinHttpReadData failed".into()));
+                return Err(NetError::Network(format!(
+                    "WinHttpReadData failed: {error}"
+                )));
+            }
+            if read == 0 {
+                return Err(NetError::Network("WinHttpReadData returned 0 bytes".into()));
             }
             chunk.truncate(read as usize);
             body.extend_from_slice(&chunk);
@@ -312,8 +318,7 @@ pub(crate) fn http_download(
     max_bytes: u64,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), NetError> {
-    let mut transport = lock_transport();
-    let session = session_handle(&mut transport)?;
+    let session = shared_session()?;
     let opened = open_get_request(session, url, timeouts)?;
     if opened.status != 200 {
         return Err(NetError::Status(opened.status));

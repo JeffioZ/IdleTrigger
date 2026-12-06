@@ -182,18 +182,11 @@ pub(crate) const PANEL_CLIENT_WIDTH: i32 = 486;
 // Three feature cards and a footer with lock-key controls and navigation.
 // An available update adds its own row below this fixed content height.
 const PANEL_CLIENT_HEIGHT: i32 = 530;
-// Internal window messages (WM_APP range). 0x8001 is tray::CALLBACK_MSG.
-const WM_IDLE_WARN: u32 = 0x8002;
-const WM_IDLE_CANCEL: u32 = 0x8003;
-const WM_REFRESH_UI: u32 = 0x8004;
-const WM_PANEL_NEW_TASK: u32 = 0x8046;
-const WM_ACTION_SHOW: u32 = 0x8005;
-const WM_LOCK_NOTIFY: u32 = 0x8006;
-const WM_EXTERNAL_RELOAD: u32 = 0x8007;
-const WM_IPC_REQUEST: u32 = 0x8008;
-const WM_REFRESH_THEME: u32 = 0x8009;
-/// Queued focus-tip dismissal (see tooltips::dismiss_focus_tip).
-const WM_FOCUSTIP_DISMISS: u32 = 0x800A;
+// Internal window messages are centrally registered in `messages.rs`.
+use messages::{
+    WM_ACTION_SHOW, WM_EXTERNAL_RELOAD, WM_FOCUSTIP_DISMISS, WM_IDLE_CANCEL, WM_IDLE_WARN,
+    WM_IPC_REQUEST, WM_LOCK_NOTIFY, WM_PANEL_NEW_TASK, WM_REFRESH_THEME, WM_REFRESH_UI,
+};
 static THEME_REFRESH: theme_refresh::Requests = theme_refresh::Requests::new();
 
 pub(crate) fn request_theme_repair_refresh() {
@@ -251,6 +244,7 @@ mod ipc;
 mod iplocate;
 mod kit;
 mod list_style;
+mod messages;
 mod nativeform;
 mod net;
 mod paint;
@@ -798,6 +792,7 @@ fn main() {
     }
 
     EXITING.store(true, Ordering::SeqCst);
+    display_recovery::changed();
     theme_engine::wake();
     system::unregister_all();
     // Keep an observable exit state until critical system recovery finishes.
@@ -828,7 +823,7 @@ fn main() {
     // Wake cancels preparation/waits; queued operations are left unstarted.
     finish_worker_on_ui_thread(theme_worker);
     // Likewise, never terminate between stopping and restoring Explorer.
-    settings_ui::finish_classic_restart();
+    ctx_ui::finish_classic_restart();
     tray::remove();
     log_line("IdleTrigger exited");
 }
@@ -953,7 +948,7 @@ unsafe extern "system" fn hidden_proc(
                 LRESULT(0)
             }
             WM_TIMER if wparam.0 == LOCK_POLL_TIMER => {
-                settings_ui::refresh_classic_restart();
+                ctx_ui::refresh_classic_restart();
                 // Lock-key sampling must stay on this message-pumping thread.
                 popups::poll();
                 // The countdown card never takes focus, so its Esc escape
@@ -1016,7 +1011,7 @@ unsafe extern "system" fn hidden_proc(
                     // Do not open another modal dialog from this refresh.
                     return LRESULT(0);
                 }
-                settings_ui::refresh_classic_restart();
+                ctx_ui::refresh_classic_restart();
                 settings_ui::refresh_location_status();
                 refresh_update_button();
                 settings_ui::refresh_update_status();
@@ -1699,18 +1694,28 @@ unsafe extern "system" fn panel_proc(
             }
             WM_CLOSE => {
                 let _ = ShowWindow(hwnd_, SW_HIDE);
-                let _ = KillTimer(Some(hwnd_), SWITCH_ANIM_TIMER);
-                crate::runtime::lock(&SWITCH_FLIGHTS).clear();
-                // A flight cut by the close must not leave text refreshes
-                // suppressed for the rest of the panel's life.
-                crate::tooltips::set_suppressed(false);
                 LRESULT(0)
             }
             windows::Win32::UI::WindowsAndMessaging::WM_SHOWWINDOW if wparam.0 == 0 => {
                 // Every hide path (close, Esc, tray toggle) lands here; a
                 // tracked focus tip would otherwise stay afloat on the
-                // desktop above a hidden panel.
+                // desktop above a hidden panel, and a flight cut by hiding
+                // must not leave tooltip text refreshes suppressed.
                 crate::tooltips::hide_focus_tip();
+                crate::tooltips::set_suppressed(false);
+                // Only drop flights belonging to the panel itself so child
+                // windows' switch animations sharing this timer keep running.
+                let empty = {
+                    let mut flights = crate::runtime::lock(&SWITCH_FLIGHTS);
+                    flights.retain(|f| {
+                        windows::Win32::UI::WindowsAndMessaging::GetParent(f.control.get())
+                            != Ok(hwnd_)
+                    });
+                    flights.is_empty()
+                };
+                if empty {
+                    let _ = KillTimer(Some(hwnd_), SWITCH_ANIM_TIMER);
+                }
                 DefWindowProcW(hwnd_, msg, wparam, lparam)
             }
             WM_FOCUSTIP_DISMISS => {

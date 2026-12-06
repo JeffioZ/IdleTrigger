@@ -28,7 +28,7 @@ use crate::wide;
 /// Old-style callback contract (the previous tray-icon crate used the same
 /// pre-version-4 form): lParam carries the mouse message, wParam the icon id.
 /// Reserved in main.rs's app-message block.
-pub const CALLBACK_MSG: u32 = 0x8001;
+pub const CALLBACK_MSG: u32 = crate::messages::WM_TRAY_CALLBACK;
 
 const TRAY_ID: u32 = 1;
 // Popup commands, returned by TrackPopupMenu with TPM_RETURNCMD.

@@ -845,6 +845,14 @@ pub fn form_tooltips(parent: HWND, bindings: &[(usize, &str)]) {
             let _ = DestroyWindow(tip);
             return;
         }
+        // Win32 requires removing window properties before WM_NCDESTROY; a
+        // lightweight subclass handles cleanup automatically on any destroy.
+        let _ = windows::Win32::UI::Shell::SetWindowSubclass(
+            parent,
+            Some(form_tooltip_cleanup_proc),
+            FORM_TOOLTIP_CLEANUP_SUBCLASS,
+            0,
+        );
         SendMessageW(
             tip,
             TTM_SETMAXTIPWIDTH,
@@ -912,5 +920,28 @@ pub fn set_form_tool_text(parent: HWND, control: HWND, text: &str) {
             None,
             Some(LPARAM(&tool as *const _ as isize)),
         );
+    }
+}
+
+const FORM_TOOLTIP_CLEANUP_SUBCLASS: usize = 0x4954_5443; // "ITTC"
+
+unsafe extern "system" fn form_tooltip_cleanup_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    subclass_id: usize,
+    _ref_data: usize,
+) -> LRESULT {
+    unsafe {
+        if msg == WM_NCDESTROY {
+            let _ = RemovePropW(hwnd, windows::core::w!("IdleTriggerFormTooltip"));
+            let _ = windows::Win32::UI::Shell::RemoveWindowSubclass(
+                hwnd,
+                Some(form_tooltip_cleanup_proc),
+                subclass_id,
+            );
+        }
+        windows::Win32::UI::Shell::DefSubclassProc(hwnd, msg, wparam, lparam)
     }
 }

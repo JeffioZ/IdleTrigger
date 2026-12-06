@@ -573,16 +573,20 @@ fn save_candidate(
         &config.theme_dark_wallpaper,
     );
     {
-        // The library is rewritten as one array. The change check compares
-        // rendered strings, so an unchanged list stored with different
-        // spacing normalizes to our formatting on the next save (a
-        // structural compare would keep the user's spacing verbatim).
-        let existing = document
+        // Compare structurally so TOML decor (leading spaces or inline
+        // comments) never triggers a spurious rewrite of an unchanged list.
+        let unchanged = document
             .get("theme_wallpapers")
-            .map(|item| item.to_string())
-            .unwrap_or_default();
-        let array = toml_edit::Array::from_iter(config.theme_wallpapers.iter().cloned());
-        if existing != array.to_string() {
+            .and_then(toml_edit::Item::as_array)
+            .is_some_and(|arr| {
+                arr.len() == config.theme_wallpapers.len()
+                    && arr
+                        .iter()
+                        .zip(config.theme_wallpapers.iter())
+                        .all(|(v, expected)| v.as_str() == Some(expected.as_str()))
+            });
+        if !unchanged {
+            let array = toml_edit::Array::from_iter(config.theme_wallpapers.iter().cloned());
             let mut value = toml_edit::Value::Array(array);
             // Carry the old decor over (set_value parity): an inline comment
             // after the array must survive a content change.

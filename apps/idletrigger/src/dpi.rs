@@ -13,9 +13,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 thread_local! { static CURRENT: Cell<i32> = const { Cell::new(0) }; }
 static TEXT_PERCENT: LazyLock<AtomicU32> = LazyLock::new(|| AtomicU32::new(query_text_percent()));
-pub const TEXT_CHANGED: u32 = WM_APP + 0x51;
+pub const TEXT_CHANGED: u32 = crate::messages::WM_DPI_TEXT_CHANGED;
 /// Synchronous notification after shared scaling, before the final repaint.
-pub const RESCALED: u32 = WM_APP + 0x52;
+pub const RESCALED: u32 = crate::messages::WM_DPI_RESCALED;
 pub fn text_percent() -> u32 {
     TEXT_PERCENT.load(Ordering::SeqCst)
 }
@@ -197,15 +197,54 @@ impl ScaledValue {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct FontKey {
+    height: i32,
+    width: i32,
+    escapement: i32,
+    orientation: i32,
+    weight: i32,
+    italic: u8,
+    underline: u8,
+    strike_out: u8,
+    char_set: u8,
+    out_precision: u8,
+    clip_precision: u8,
+    quality: u8,
+    pitch_and_family: u8,
+    face_name: [u16; 32],
+}
+
+impl FontKey {
+    fn from_logfont(font: &LOGFONTW) -> Self {
+        Self {
+            height: font.lfHeight,
+            width: font.lfWidth,
+            escapement: font.lfEscapement,
+            orientation: font.lfOrientation,
+            weight: font.lfWeight,
+            italic: font.lfItalic,
+            underline: font.lfUnderline,
+            strike_out: font.lfStrikeOut,
+            char_set: font.lfCharSet.0,
+            out_precision: font.lfOutPrecision.0,
+            clip_precision: font.lfClipPrecision.0,
+            quality: font.lfQuality.0,
+            pitch_and_family: font.lfPitchAndFamily,
+            face_name: font.lfFaceName,
+        }
+    }
+}
+
 // Shared GDI fonts live until process exit; each distinct font/DPI is created once.
-static FONTS: LazyLock<Mutex<HashMap<String, isize>>> =
+static FONTS: LazyLock<Mutex<HashMap<FontKey, isize>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 // Keep the requested logical size: a 14 px font created at 125% is 17 px,
 // but must return to 14 px (not 13 px) on a 100% display.
 static FONT_SIZES: LazyLock<Mutex<HashMap<(isize, u32), i32>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 fn cached_font(font: &LOGFONTW) -> HFONT {
-    let key = format!("{font:?}");
+    let key = FontKey::from_logfont(font);
     let mut fonts = crate::runtime::lock(&FONTS);
     HFONT(
         *fonts
@@ -662,6 +701,12 @@ unsafe extern "system" fn window_proc(
                 bottom: height,
                 ..Default::default()
             };
+            // Match TEXT_CHANGED: preserve the viewport's scaled content floor
+            // on the outer frame without overwriting the retained logical size.
+            if let Some((content_w, content_h)) = crate::viewport::content_size(hwnd) {
+                frame.right = frame.right.max(content_w);
+                frame.bottom = frame.bottom.max(content_h);
+            }
             let _ = AdjustWindowRectExForDpi(
                 &mut frame,
                 WINDOW_STYLE(GetWindowLongW(hwnd, GWL_STYLE) as u32),

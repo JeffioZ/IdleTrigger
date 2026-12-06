@@ -669,7 +669,7 @@ pub fn load_runtime_state(path: &Path) -> (RuntimeState, Option<String>) {
 }
 
 pub fn save_runtime_state(path: &Path, state: &RuntimeState) -> std::io::Result<()> {
-    let mut data = serde_json::to_string_pretty(state).unwrap_or_default();
+    let mut data = serde_json::to_string_pretty(state).map_err(std::io::Error::other)?;
     data.push('\n');
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let tmp = parent.join(format!(

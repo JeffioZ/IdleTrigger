@@ -359,14 +359,20 @@ fn run_check(manual: bool) {
     // A queued check thread may only get CPU after the user confirmed an
     // update. It must not replace that offer or start during handover.
     if APPLY_REQUESTED.load(Ordering::SeqCst) {
-        MANUAL_REQUESTED.store(false, Ordering::SeqCst);
+        if manual {
+            MANUAL_REQUESTED.store(false, Ordering::SeqCst);
+        }
         return;
     }
     if BUSY.swap(true, Ordering::SeqCst) {
-        MANUAL_REQUESTED.store(false, Ordering::SeqCst);
+        if manual {
+            MANUAL_REQUESTED.store(false, Ordering::SeqCst);
+        }
         return;
     }
-    MANUAL_REQUESTED.store(false, Ordering::SeqCst);
+    if manual {
+        MANUAL_REQUESTED.store(false, Ordering::SeqCst);
+    }
     let _reset = BusyGuard;
 
     #[cfg(feature = "devtools")]
@@ -502,7 +508,7 @@ fn apply_flow(version: String, explicit_channel: Option<&'static Channel>) -> bo
     };
 
     let outcome = (|| -> Result<(), String> {
-        let already_ready = verified_ready().is_some_and(|(ready_ver, _)| ready_ver == version);
+        let already_ready = verified_ready().is_some_and(|(ready_ver, _, _)| ready_ver == version);
         if !already_ready {
             *lock(&PHASE) = Phase::Downloading {
                 version: version.clone(),
@@ -510,7 +516,7 @@ fn apply_flow(version: String, explicit_channel: Option<&'static Channel>) -> bo
             };
             notify_ui(true);
             let meta = fetch_release_meta(&version, channel)?;
-            download_staged(&meta, &version)?;
+            download_staged(&meta, &version, channel)?;
         }
         // Re-verifies the staged file before writing the replace script.
         apply_ready_update(&version)
@@ -578,7 +584,7 @@ fn preview_apply(version: String) {
 /// A verified staged update remains usable without another download. A
 /// strictly newer remote offer takes precedence over that cached package.
 fn offer_phase(latest: Option<String>) -> Phase {
-    if let Some((version, _)) = verified_ready()
+    if let Some((version, _, _)) = verified_ready()
         && latest
             .as_ref()
             .is_none_or(|latest| compare_versions(&version, latest) != std::cmp::Ordering::Less)
@@ -606,18 +612,19 @@ fn is_newer_semver(version: &str) -> bool {
 /// upgraded EXE must not offer a leftover older package as an update.
 /// Staged packages only exist after an explicit user confirmation, so valid
 /// newer prereleases are accepted here too.
-fn verified_ready() -> Option<(String, String)> {
-    let (version, sha256) = ready_state()?;
+fn verified_ready() -> Option<(String, String, &'static Channel)> {
+    let (version, sha256, channel) = ready_state()?;
     if !is_newer_semver(&version) || verify_staged(&staged_path(), &sha256).is_err() {
         return None;
     }
-    Some((version, sha256))
+    Some((version, sha256, channel))
 }
 
 /// Restores the Ready phase for a staged update found at startup so the next
 /// panel show offers "restart and update" without waiting for a fresh check.
 pub(crate) fn restore_ready_phase() {
-    if let Some((version, _)) = verified_ready() {
+    if let Some((version, _, channel)) = verified_ready() {
+        *lock(&SOURCE_CHANNEL) = channel;
         *lock(&PHASE) = Phase::Ready(version);
     }
 }
@@ -1062,21 +1069,28 @@ fn part_path() -> PathBuf {
     update_dir().join(format!("{STAGED_NAME}.part"))
 }
 
-/// ready.json: the staged version + digest, persisted so a staged update
-/// survives restarts (the panel prompt then offers to apply it).
-fn ready_state() -> Option<(String, String)> {
+/// ready.json: the staged version + digest + source channel, persisted so a
+/// staged update survives restarts (the panel prompt then offers to apply it
+/// and keeps release-notes links pointed at the right repository).
+fn ready_state() -> Option<(String, String, &'static Channel)> {
     let text = std::fs::read_to_string(update_dir().join(READY_FILE)).ok()?;
     let value: Json = serde_json::from_str(&text).ok()?;
+    let channel = match value.get("repo").and_then(Json::as_str) {
+        Some(repo) if repo == PRIMARY.repo => &PRIMARY,
+        _ => &LEGACY,
+    };
     Some((
         value.get("version")?.as_str()?.to_string(),
         value.get("sha256")?.as_str()?.to_string(),
+        channel,
     ))
 }
 
-fn write_ready(version: &str, sha256: &str) -> Result<(), String> {
+fn write_ready(version: &str, sha256: &str, channel: &Channel) -> Result<(), String> {
     let document = serde_json::json!({
         "version": version,
         "sha256": sha256,
+        "repo": channel.repo,
     });
     std::fs::create_dir_all(update_dir()).map_err(|_| crate::t_pub("update_err_dir"))?;
     // Write-then-rename: a crash mid-write must not leave a truncated
@@ -1122,7 +1136,7 @@ fn verify_staged(path: &Path, expected_sha256: &str) -> Result<(), String> {
 /// Downloads the release EXE to the `.part` file with progress reporting,
 /// then verifies and promotes it to the staged name. Failures clean up the
 /// half-written file.
-fn download_staged(meta: &ReleaseMeta, version: &str) -> Result<(), String> {
+fn download_staged(meta: &ReleaseMeta, version: &str, channel: &Channel) -> Result<(), String> {
     let dir = update_dir();
     std::fs::create_dir_all(&dir).map_err(|_| crate::t_pub("update_err_dir"))?;
     let part = part_path();
@@ -1152,7 +1166,7 @@ fn download_staged(meta: &ReleaseMeta, version: &str) -> Result<(), String> {
         let _ = std::fs::remove_file(&part);
         return Err(error.to_string());
     }
-    write_ready(version, &meta.sha256)?;
+    write_ready(version, &meta.sha256, channel)?;
     crate::log_line(&format!(
         "self-update: {version} downloaded and verified, ready to apply"
     ));
@@ -1165,7 +1179,7 @@ fn download_staged(meta: &ReleaseMeta, version: &str) -> Result<(), String> {
 /// writability, writes the replacement script and starts it detached. The
 /// caller then exits the process; the script replaces the EXE and restarts.
 fn apply_ready_update(expected_version: &str) -> Result<(), String> {
-    let Some((version, sha256)) = ready_state() else {
+    let Some((version, sha256, _)) = ready_state() else {
         return Err(crate::t_pub("update_err_no_ready"));
     };
     if version != expected_version || !is_newer_semver(&version) {
@@ -1249,6 +1263,7 @@ fn apply_ready_update(expected_version: &str) -> Result<(), String> {
         return Err(crate::t_pub("update_err_script"));
     }
     if command.spawn().is_err() {
+        let _ = std::fs::remove_file(dir.join(PENDING_APPLY_MARKER));
         return Err(crate::t_pub("update_err_spawn"));
     }
     crate::log_line(&format!(
@@ -1356,7 +1371,7 @@ fn drain_replace_error(dir: &Path) -> Option<String> {
         .trim()
         .to_string();
     let _ = std::fs::remove_file(dir.join(REPLACE_ERROR_LOG));
-    Some(content)
+    (!content.is_empty()).then_some(content)
 }
 
 /// Startup reclamation of the previous round's leftovers: the staging folder

@@ -539,12 +539,17 @@ pub fn draw_field(
         border = p.accent;
     }
     // GDI side of the exclusion: fill_rect and the GDI fallback honor the
-    // DC clip; the GDI+ rounded path gets its own SetClip below.
-    if let Some(ex) = exclude {
+    // DC clip; the GDI+ rounded path gets its own SetClip below. Save/restore
+    // the DC so callers do not inherit a mutated clip region.
+    let saved_dc = if let Some(ex) = exclude {
         unsafe {
+            let saved = windows::Win32::Graphics::Gdi::SaveDC(hdc);
             let _ = ExcludeClipRect(hdc, ex.left, ex.top, ex.right, ex.bottom);
+            saved
         }
-    }
+    } else {
+        0
+    };
     fill_rect(hdc, bounds, background);
     match fill_rounded_rect_impl(hdc, bounds, radius, fill, border, exclude) {
         DrawResult::Completed => {}
@@ -555,6 +560,11 @@ pub fn draw_field(
             round_rect_gdi(hdc, bounds, fill, border, radius);
         }
         DrawResult::NotStarted => round_rect_gdi(hdc, bounds, fill, border, radius),
+    }
+    if saved_dc != 0 {
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::RestoreDC(hdc, saved_dc);
+        }
     }
 }
 

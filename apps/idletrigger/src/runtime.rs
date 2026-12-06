@@ -310,12 +310,31 @@ pub(crate) fn save_automation_rules(
     })
 }
 
+pub(crate) enum SaveCtxError {
+    /// Config commit was rejected or failed — nothing was written to disk.
+    Config(String),
+    /// Config was written, but syncing the Windows registry verbs failed.
+    RegistrySync(String),
+}
+
+impl SaveCtxError {
+    pub(crate) fn message(&self) -> &str {
+        match self {
+            Self::Config(msg) | Self::RegistrySync(msg) => msg,
+        }
+    }
+
+    pub(crate) fn saved(&self) -> bool {
+        matches!(self, Self::RegistrySync(_))
+    }
+}
+
 /// Saves the context-menu rule list and resyncs the registry verbs; rule
 /// publication itself happens inside commit_config like automation's.
 pub(crate) fn save_ctx_rules(
     base: &[idletrigger_core::ctx_menu::CtxRule],
     rules: &[idletrigger_core::ctx_menu::CtxRule],
-) -> Result<(), String> {
+) -> Result<(), SaveCtxError> {
     commit_config(|_, doc| {
         idletrigger_core::ctx_menu::update_rules(doc, base, rules).map_err(|err| {
             if err == "ctx_rules_changed_external" {
@@ -324,14 +343,17 @@ pub(crate) fn save_ctx_rules(
                 crate::t_args("ctx_save_failed", &[&err])
             }
         })
-    })?;
+    })
+    .map_err(SaveCtxError::Config)?;
     crate::ctxmenu::sync("rules");
     // The config is saved; verify the registry actually caught up. A
     // silent drift here would leave the UI claiming success while the
     // menu still runs the previous rules. Skipped while the menu is
     // disabled — then nothing needs to be registered.
     if crate::cfg_map(|c| c.ctx_menu_enabled) && !crate::ctxmenu::registration_healthy() {
-        return Err(crate::t_pub("ctx_save_sync_failed"));
+        return Err(SaveCtxError::RegistrySync(crate::t_pub(
+            "ctx_save_sync_failed",
+        )));
     }
     Ok(())
 }

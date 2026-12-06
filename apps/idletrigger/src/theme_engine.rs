@@ -147,8 +147,9 @@ impl Drop for RepairBaseline {
 }
 
 /// Coalesces configuration, power, and location changes without doing work on the UI thread.
+/// Does not invalidate an in-flight display topology recovery: display/resume
+/// events bump `display_recovery::changed()` explicitly in `environment_changed`.
 pub fn wake() {
-    crate::display_recovery::changed();
     *crate::runtime::lock(&WAKE.0) = true;
     WAKE.1.notify_one();
 }

@@ -419,7 +419,12 @@ pub fn spawn(state_path: PathBuf) {
 
 fn tick(first_tick: bool) -> Result<(), String> {
     let observed_at = std::time::Instant::now();
-    let snapshot = Snapshot::take();
+    // Skip enumerating all OS processes every 5s while automation is off.
+    let snapshot = if crate::cfg_map(|c| c.automation_enabled) {
+        Snapshot::take()
+    } else {
+        None
+    };
     tick_with_snapshot(
         first_tick,
         snapshot,
@@ -906,8 +911,8 @@ pub fn next_scheduled() -> Option<String> {
             .unwrap_or(1),
     );
     let mut best: Option<(i64, i32)> = None; // (days, minutes)
-    let rules = crate::runtime::lock(&RULES).clone();
-    for rule in &rules {
+    let rules = crate::runtime::lock(&RULES);
+    for rule in rules.iter() {
         if !rule.enabled
             || !auto::is_event_action(&rule.action)
             || !matches!(

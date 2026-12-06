@@ -416,13 +416,13 @@ pub unsafe fn lane_pointer(form: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> boo
                 let thumb_bottom = track_top + bottom;
                 if y >= thumb_top && y < thumb_bottom {
                     *crate::runtime::lock(&LANE_DRAG) = Some((lane_list.0 as isize, y - thumb_top));
+                    let _ = SetCapture(form);
                 } else {
                     scroll_to(
                         lane_list,
                         position + if y < thumb_top { -page } else { page },
                     );
                 }
-                let _ = SetCapture(form);
                 // Immediate pressed feedback: without this a thumb press
                 // gives no visual response until the first move.
                 repaint_lane(lane_list);
@@ -484,23 +484,47 @@ pub unsafe fn lane_pointer(form: HWND, msg: u32, _wp: WPARAM, lp: LPARAM) -> boo
 /// leave-tracking once so the tint clears when the cursor exits the form.
 unsafe fn update_lane_hover(form: HWND, x: i32, y: i32) {
     unsafe {
+        // Collect candidate lists under the lock, then release it before
+        // calling metrics() (SendMessageW can re-enter paint_lane).
+        let candidates: Vec<(isize, HWND, bool)> = {
+            let lanes = crate::runtime::lock(&LANES);
+            lanes
+                .iter()
+                .filter_map(|(list, _, _)| {
+                    let list_hwnd = HWND(*list as *mut _);
+                    if !IsWindow(Some(list_hwnd)).as_bool() || GetParent(list_hwnd) != Ok(form) {
+                        return None;
+                    }
+                    let rect = lane_rect(list_hwnd, form);
+                    let in_rect =
+                        x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+                    Some((*list, list_hwnd, in_rect))
+                })
+                .collect()
+        };
+        let evaluated: Vec<(isize, HWND, bool)> = candidates
+            .into_iter()
+            .map(|(raw, list_hwnd, in_rect)| {
+                let inside = if in_rect {
+                    let (total, page, _) = metrics(list_hwnd);
+                    total > page && page > 0
+                } else {
+                    false
+                };
+                (raw, list_hwnd, inside)
+            })
+            .collect();
         let mut entered_any = false;
         let mut changed = Vec::new();
         {
             let mut lanes = crate::runtime::lock(&LANES);
-            for (list, _, hovered) in lanes.iter_mut() {
-                let list_hwnd = HWND(*list as *mut _);
-                if !IsWindow(Some(list_hwnd)).as_bool() || GetParent(list_hwnd) != Ok(form) {
-                    continue;
-                }
-                let rect = lane_rect(list_hwnd, form);
-                let inside = x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
-                let (total, page, _) = metrics(list_hwnd);
-                let inside = inside && total > page && page > 0;
+            for (raw, list_hwnd, inside) in evaluated {
                 if inside {
                     entered_any = true;
                 }
-                if *hovered != inside {
+                if let Some((_, _, hovered)) = lanes.iter_mut().find(|(list, _, _)| *list == raw)
+                    && *hovered != inside
+                {
                     *hovered = inside;
                     changed.push(list_hwnd);
                 }

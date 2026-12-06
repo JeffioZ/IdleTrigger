@@ -21,6 +21,7 @@ pub fn generation() -> u64 {
 }
 pub fn environment_changed(display: bool, resume: bool) {
     EVENTS.fetch_or(display as u32 | ((resume as u32) << 1), Ordering::SeqCst);
+    changed();
     crate::theme_engine::wake();
 }
 pub fn pending() -> bool {
