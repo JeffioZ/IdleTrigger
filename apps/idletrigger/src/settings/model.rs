@@ -594,6 +594,12 @@ mod tests {
             conflict: None,
         });
         rows.push(Row {
+            name: "idle_pause_fullscreen",
+            edit: Box::new(|d: &mut Draft| d.idle_fullscreen = !d.idle_fullscreen),
+            same_group: vec!["idle_pause_fullscreen"],
+            conflict: None,
+        });
+        rows.push(Row {
             name: "theme_mode",
             edit: Box::new(|d: &mut Draft| d.theme_mode_idx = 1 - d.theme_mode_idx),
             same_group: vec!["theme_mode", "schedule_times"],

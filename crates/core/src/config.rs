@@ -95,7 +95,7 @@ impl Default for Config {
             idle_action: "sleep".to_string(),
             idle_warning_seconds: 30,
             idle_enhanced_monitor: false,
-            idle_pause_fullscreen: false,
+            idle_pause_fullscreen: true,
             automation_enabled: true,
             hotkeys_enabled: false,
             lock_keys_enabled: false,
@@ -108,7 +108,7 @@ impl Default for Config {
             theme_light_time: "07:00".to_string(),
             theme_dark_time: "19:00".to_string(),
             theme_ip_location_enabled: false,
-            theme_dark_on_battery: true,
+            theme_dark_on_battery: false,
             theme_skip_fullscreen: true,
             theme_light_wallpaper: String::new(),
             theme_dark_wallpaper: String::new(),
@@ -677,12 +677,25 @@ fn save_candidate(
 
 #[cfg(test)]
 mod embedded_template_tests {
-    use super::TEMPLATE;
+    use super::{Config, TEMPLATE, read_config};
     #[test]
     fn embedded_template_parses() {
         TEMPLATE
             .parse::<toml_edit::DocumentMut>()
             .expect("embedded template must parse");
+    }
+    #[test]
+    fn embedded_template_matches_defaults() {
+        let document = TEMPLATE
+            .parse::<toml_edit::DocumentMut>()
+            .expect("embedded template must parse");
+        let mut bad_fields = Vec::new();
+        let parsed = read_config(&document, Config::default(), &mut bad_fields).sanitized();
+        assert!(
+            bad_fields.is_empty(),
+            "template has mistyped fields: {bad_fields:?}"
+        );
+        assert_eq!(parsed, Config::default());
     }
 }
 
@@ -838,7 +851,7 @@ mod save_tests {
             idle_action: "hibernate".into(),
             idle_warning_seconds: 45,
             idle_enhanced_monitor: true,
-            idle_pause_fullscreen: true,
+            idle_pause_fullscreen: false,
             automation_enabled: false,
             hotkeys_enabled: true,
             lock_keys_enabled: true,
@@ -851,7 +864,7 @@ mod save_tests {
             theme_light_time: "06:30".into(),
             theme_dark_time: "20:30".into(),
             theme_ip_location_enabled: true,
-            theme_dark_on_battery: false,
+            theme_dark_on_battery: true,
             theme_skip_fullscreen: false,
             theme_light_wallpaper: "C:\\walls\\day.jpg".into(),
             theme_dark_wallpaper: "D:\\pics\\night.png".into(),

@@ -63,7 +63,7 @@ idle_warning_seconds = 30
 # 增强空闲监测：适合系统睡眠也被固定间隔空闲刷新干扰的机器；默认关闭，普通键鼠操作仍会重置计时 / Enhanced idle detection for machines where system sleep is disturbed by fixed-interval idle refreshes; off by default, and normal keyboard or mouse input still resets idle time
 idle_enhanced_monitor = false
 # 全屏应用运行时暂停空闲动作（看视频、演示或全屏游戏时防误触发）/ Pause idle actions while a fullscreen app is active (videos, presentations, games)
-idle_pause_fullscreen = false
+idle_pause_fullscreen = true
 
 # -- 昼夜主题 / Day/Night Theme --
 # 启用按时间自动切换 Windows 深浅色 / Automatically switch Windows light/dark theme by schedule
@@ -77,7 +77,7 @@ theme_dark_time = "19:00"
 # 通过 https://ipwho.is/ 估算公网 IP 所在城市；成功结果仅内存缓存 24 小时，失败 30 分钟后重试；关闭或失败时按时区、UTC 偏移和默认位置依次回退 / Estimate the public IP city through https://ipwho.is/; successful results are cached in memory for 24 hours and failures retry after 30 minutes; falls back to timezone, UTC offset, then default location when off or unavailable
 theme_ip_location_enabled = false
 # 电池供电时自动切换深色；手动选择保持到下个计划时间，推迟仅暂停时间计划 / Switch to dark on battery; a manual choice holds until the next schedule boundary, while snooze pauses only the time schedule
-theme_dark_on_battery = true
+theme_dark_on_battery = false
 # 检测到全屏应用、演示模式或前台游戏活动时暂不自动切换主题 / Pause automatic theme switching during fullscreen apps, presentations, or foreground game activity
 theme_skip_fullscreen = true
 # 随昼夜切换应用的浅色/深色壁纸路径；留空表示不更改壁纸 / Wallpaper path applied with the light/dark switch; empty keeps it unchanged
