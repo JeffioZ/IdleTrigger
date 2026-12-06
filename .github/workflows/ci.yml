@@ -72,12 +72,6 @@ jobs:
           ./.github/scripts/verify-windows-artifact.ps1 -Path dist/IdleTrigger-x64.exe -Architecture x64 -Version ci
           ./.github/scripts/verify-windows-artifact.ps1 -Path dist/IdleTrigger-x86.exe -Architecture x86 -Version ci
 
-      - name: Build devtools variant
-        env:
-          IDLETRIGGER_VERSION: ci
-          IDLETRIGGER_BUILD_NUMBER: ${{ github.run_number }}
-        run: cargo build --locked --release --features devtools --target x86_64-pc-windows-msvc
-
   msrv:
     name: Rust 1.95 compatibility
     runs-on: windows-latest
