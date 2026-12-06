@@ -1,4 +1,4 @@
-﻿# Devtools 诊断启动器：运行 target 中的诊断 EXE（不进 dist，符合仓库约定）。
+# Devtools 诊断启动器：运行 target 中的诊断 EXE（不进 dist，符合仓库约定）。
 # 用法示例：
 #   pwsh -NoProfile -File build\run-devtools.ps1 -Preview -Log          # 更新预览 + 强制日志
 #   pwsh -NoProfile -File build\run-devtools.ps1 -Preview -Log -AppData D:\scratch\ck   # 数据目录演练

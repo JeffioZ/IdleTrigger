@@ -58,7 +58,7 @@ pub(crate) fn read_sz_open(hkey: HKEY, name: Option<&str>) -> Option<String> {
         .take_while(|ch| *ch != 0)
         .collect();
     let value = String::from_utf16_lossy(&text);
-    if read_kind == REG_EXPAND_SZ || value.contains('%') {
+    if read_kind == REG_EXPAND_SZ {
         Some(expand_env_vars(&value))
     } else {
         Some(value)
@@ -67,7 +67,7 @@ pub(crate) fn read_sz_open(hkey: HKEY, name: Option<&str>) -> Option<String> {
 
 /// Expands `%VAR%` references (e.g. `%SystemRoot%\resources\Themes\aero.theme`)
 /// using the current process environment, leaving unknown tokens intact.
-fn expand_env_vars(input: &str) -> String {
+pub(crate) fn expand_env_vars(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     while let Some(start) = rest.find('%') {

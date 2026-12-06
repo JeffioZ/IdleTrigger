@@ -949,9 +949,16 @@ pub fn snooze_cancel() {
 /// The three panel theme buttons: enable is the master toggle; switch/repair
 /// act on demand.
 pub fn toggle_enabled() {
-    if let Err(error) = crate::edit_config(|c| c.theme_switch_enabled = !c.theme_switch_enabled) {
+    let mut enabled = false;
+    if let Err(error) = crate::edit_config(|c| {
+        c.theme_switch_enabled = !c.theme_switch_enabled;
+        enabled = c.theme_switch_enabled;
+    }) {
         crate::warn_dialog("", &error);
         return;
+    }
+    if !enabled {
+        crate::automation::set_restore_taskbar_accent(false);
     }
     crate::log_line("theme switching toggled");
 }

@@ -130,7 +130,8 @@ fn current_theme_snapshot() -> io::Result<(String, ThemeEncoding)> {
         "Software\\Microsoft\\Windows\\CurrentVersion\\Themes",
         "CurrentTheme",
     ) {
-        candidates.push(path);
+        // Windows stores CurrentTheme as REG_SZ even when it contains %SystemRoot%.
+        candidates.push(crate::reg::expand_env_vars(&path));
     }
     candidates.push(
         themes_dir()?
