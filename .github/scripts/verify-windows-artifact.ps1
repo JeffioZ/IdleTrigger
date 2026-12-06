@@ -51,7 +51,12 @@ $systemDlls = @(
     # inbox since Vista, part of the system-DLLs-only dependency rule.
     'bcrypt.dll',
     'wtsapi32.dll',
-    'api-ms-win-core-synch-l1-2-0.dll', 'api-ms-win-core-winrt-l1-1-0.dll'
+    'api-ms-win-core-synch-l1-2-0.dll', 'api-ms-win-core-winrt-l1-1-0.dll',
+    # Universal CRT API sets: inbox on Windows 10 / Server 2016+ (no VC++
+    # Redistributable required; vcruntime stays statically linked).
+    'api-ms-win-crt-heap-l1-1-0.dll', 'api-ms-win-crt-locale-l1-1-0.dll',
+    'api-ms-win-crt-math-l1-1-0.dll', 'api-ms-win-crt-runtime-l1-1-0.dll',
+    'api-ms-win-crt-stdio-l1-1-0.dll', 'api-ms-win-crt-string-l1-1-0.dll'
 )
 foreach ($dll in $imports) {
     if ($dll -notin $systemDlls) { throw "Unreviewed runtime import: $dll" }

@@ -1,6 +1,12 @@
 [target.'cfg(all(windows, target_env = "msvc"))']
-# Ship one EXE without requiring the Visual C++ Redistributable.
-rustflags = ["-C", "target-feature=+crt-static"]
+# Ship one EXE without requiring the Visual C++ Redistributable:
+# keep vcruntime/CRT startup static, but link UCRT dynamically against
+# the inbox Windows 10+ ucrtbase / api-ms-win-crt-* DLLs.
+rustflags = [
+    "-C", "target-feature=+crt-static",
+    "-C", "link-arg=/NODEFAULTLIB:libucrt.lib",
+    "-C", "link-arg=/DEFAULTLIB:ucrt.lib",
+]
 
 [env]
 # UI tests drive deep synchronous repaints (RDW_UPDATENOW over full forms);
