@@ -818,6 +818,21 @@ pub fn refresh_runtime_state() {
     }
 }
 
+/// Refresh the rule list after an external config reload, without clobbering
+/// an open rule editor's draft.
+pub fn refresh_config_state() {
+    let mgr = mgr_from_list();
+    if mgr.is_invalid() {
+        return;
+    }
+    let ed = HWND(EDIT_HWND.load(Ordering::SeqCst) as *mut _);
+    let editing = !ed.is_invalid() && unsafe { IsWindowVisible(ed).as_bool() };
+    if !editing {
+        refresh_list();
+    }
+    refresh_runtime_state();
+}
+
 fn mgr_from_list() -> HWND {
     HWND(MGR_HWND.load(Ordering::SeqCst) as *mut _)
 }
@@ -3839,17 +3854,51 @@ pub fn refresh_language() {
     refresh_tooltips();
     let mgr = HWND(MGR_HWND.load(Ordering::SeqCst) as *mut _);
     if !mgr.is_invalid() {
+        let _dpi = crate::dpi::Scope::window(mgr);
         set_text(mgr, &t_pub("automation_title"));
         for &(id, key) in MANAGER_TEXTS {
             set_text(get_dlg_item(mgr, id), &t_pub(key));
         }
         set_text(get_dlg_item(mgr, MGR_MASTER), &t_pub("automation_master"));
+        unsafe {
+            let _ = SendMessageW(
+                get_dlg_item(mgr, MGR_TITLE),
+                WM_SETFONT,
+                Some(WPARAM(crate::kit::fonts::page_title().0 as usize)),
+                Some(LPARAM(0)),
+            );
+            let _ = SendMessageW(
+                get_dlg_item(mgr, MGR_EMPTY_TITLE),
+                WM_SETFONT,
+                Some(WPARAM(crate::kit::fonts::section().0 as usize)),
+                Some(LPARAM(0)),
+            );
+        }
         sync_template_menu(get_dlg_item(mgr, MGR_NEW), mgr);
         refresh_list();
     }
     let ed = HWND(EDIT_HWND.load(Ordering::SeqCst) as *mut _);
     if !ed.is_invalid() {
         let _dpi = crate::dpi::Scope::window(ed);
+        let section_font = crate::kit::fonts::section();
+        for id in [
+            ED_MODE_TITLE,
+            ED_BASIC_TITLE,
+            ED_TRIGGER_TITLE,
+            ED_OPTIONS_TITLE,
+        ] {
+            let control = get_dlg_item(ed, id);
+            if !control.is_invalid() {
+                unsafe {
+                    let _ = SendMessageW(
+                        control,
+                        WM_SETFONT,
+                        Some(WPARAM(section_font.0 as usize)),
+                        Some(LPARAM(0)),
+                    );
+                }
+            }
+        }
         crate::nativeform::cue_banner(get_dlg_item(ed, ED_NAME), "automation_name_placeholder");
         set_text(
             ed,

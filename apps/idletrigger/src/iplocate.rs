@@ -47,6 +47,7 @@ fn resolve() -> Option<(f64, f64)> {
     };
     let coordinates = location.coordinates;
     *crate::runtime::lock(&CACHE) = Some(location);
+    LAST_FAILURE.store(0, Ordering::SeqCst);
     LAST_SUCCESS.store(now, Ordering::SeqCst);
     Some(coordinates)
 }

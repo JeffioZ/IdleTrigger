@@ -385,6 +385,11 @@ fn slug(id: &str) -> String {
 pub fn prepare_rules(rules: Vec<CtxRule>) -> (Vec<CtxRule>, Vec<CtxIssue>) {
     let mut issues = Vec::new();
     let mut prepared = Vec::with_capacity(rules.len());
+    let reserved_ids: Vec<String> = rules
+        .iter()
+        .map(|r| slug(&r.id))
+        .filter(|id| !id.is_empty())
+        .collect();
     let mut used_ids: Vec<String> = Vec::new();
     for (index, mut rule) in rules.into_iter().enumerate() {
         rule.title = rule.title.trim().to_string();
@@ -402,15 +407,26 @@ pub fn prepare_rules(rules: Vec<CtxRule>) -> (Vec<CtxRule>, Vec<CtxIssue>) {
         } else {
             base.clone()
         };
-        let mut suffix = 2;
-        while used_ids.iter().any(|used| used.eq_ignore_ascii_case(&id)) {
+        let collides = |candidate: &str, used: &[String]| {
+            used.iter().any(|u| u.eq_ignore_ascii_case(candidate))
+                || reserved_ids
+                    .iter()
+                    .any(|r| r.eq_ignore_ascii_case(candidate))
+        };
+        if base.is_empty() && collides(&id, &used_ids)
+            || !base.is_empty() && used_ids.iter().any(|u| u.eq_ignore_ascii_case(&id))
+        {
             let seed = if base.is_empty() {
                 format!("rule{}", index + 1)
             } else {
                 base.clone()
             };
+            let mut suffix = 2;
             id = format!("{seed}-{suffix}");
-            suffix += 1;
+            while collides(&id, &used_ids) {
+                suffix += 1;
+                id = format!("{seed}-{suffix}");
+            }
         }
         rule.id = id.clone();
         used_ids.push(id);
@@ -611,11 +627,26 @@ pub fn update_rules(
             let mut table = existing[index].table.clone().unwrap_or_default();
             let previous = encoded(&current[index])?;
             let next = encoded(rule)?;
+            const KNOWN_KEYS: &[&str] = &[
+                "id",
+                "title",
+                "enabled",
+                "scope",
+                "patterns",
+                "command",
+                "args",
+                "icon",
+                "hidden_console",
+                "separator",
+                "working_dir",
+                "selection_mode",
+            ];
             toml_rules::patch(
                 &mut table,
                 &previous,
                 &next,
                 existing_issues.iter().any(|issue| issue.index == index),
+                KNOWN_KEYS,
             );
             output.push(table, true);
         } else {
@@ -904,5 +935,47 @@ title = 42
                 .iter()
                 .any(|issue| issue.code == IssueCode::Parse)
         );
+    }
+
+    #[test]
+    fn duplicate_id_avoids_neighbor_and_repair_clears_mistyped_optional_key() {
+        let mk = |id: &str| CtxRule {
+            id: id.into(),
+            title: "Tool".into(),
+            command: "tool.exe".into(),
+            ..Default::default()
+        };
+        let (prepared, _) = prepare_rules(vec![mk("a"), mk("a"), mk("a-2")]);
+        assert_eq!(prepared[0].id, "a");
+        assert_eq!(prepared[2].id, "a-2");
+        assert_ne!(prepared[1].id, "a");
+        assert_ne!(prepared[1].id, "a-2");
+
+        let mut doc: DocumentMut = r#"[[ctx_rules]]
+id = "broken"
+title = "Tool"
+command = "tool.exe"
+patterns = "*.txt"
+future_v3_flag = true
+"#
+        .parse()
+        .unwrap();
+        let (base, issues) = read_rules(&doc).unwrap();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        let mut repaired = base.clone();
+        repaired[0].enabled = true;
+        repaired[0].title = "Tool".into();
+        repaired[0].command = "tool.exe".into();
+        let (repaired, repaired_issues) = prepare_rules(repaired);
+        assert!(repaired_issues.is_empty(), "{repaired_issues:?}");
+        update_rules(&mut doc, &base, &repaired).unwrap();
+        let text = doc.to_string();
+        assert!(
+            text.contains("future_v3_flag = true"),
+            "unknown future key must survive repair: {text}"
+        );
+        let (reloaded, reloaded_issues) = read_rules(&text.parse().unwrap()).unwrap();
+        assert!(reloaded_issues.is_empty(), "{reloaded_issues:?}");
+        assert_eq!(reloaded, repaired);
     }
 }

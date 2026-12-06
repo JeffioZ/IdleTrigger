@@ -979,10 +979,26 @@ pub fn refresh_language() {
     let title = crate::t_pub("ctx_manager_title");
     unsafe {
         let _ = SetWindowTextW(window, PCWSTR(wide(&title).as_ptr()));
-        let _ = SetWindowTextW(
-            get_dlg_item(window, ID_TITLE),
-            PCWSTR(wide(&title).as_ptr()),
+        let title_ctl = get_dlg_item(window, ID_TITLE);
+        let _ = SetWindowTextW(title_ctl, PCWSTR(wide(&title).as_ptr()));
+        let _ = SendMessageW(
+            title_ctl,
+            WM_SETFONT,
+            Some(WPARAM(crate::kit::fonts::page_title().0 as usize)),
+            Some(LPARAM(0)),
         );
+        let sec = section_font();
+        for id in [ID_FORM_TITLE, ID_LAYOUT_TITLE, ID_COPY_TITLE] {
+            let control = get_dlg_item(window, id);
+            if !control.is_invalid() {
+                let _ = SendMessageW(
+                    control,
+                    WM_SETFONT,
+                    Some(WPARAM(sec.0 as usize)),
+                    Some(LPARAM(0)),
+                );
+            }
+        }
     }
     crate::choice::set_rows(get_dlg_item(window, ID_SCOPE_C), &scope_items());
     for (id, pairs) in [(ID_QUOTE, quote_pairs()), (ID_SEPARATOR, separator_pairs())] {
@@ -1858,16 +1874,6 @@ unsafe extern "system" fn mgr_proc(
                             browse_for_folder();
                             refresh_form_buttons();
                             refresh_live_preview();
-                            if id == ID_SCOPE_C && IsWindowVisible(hwnd).as_bool() {
-                                let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
-                                    Some(hwnd),
-                                    None,
-                                    None,
-                                    windows::Win32::Graphics::Gdi::RDW_ERASE
-                                        | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
-                                        | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
-                                );
-                            }
                             LRESULT(0)
                         }
                         ID_ENABLED if code == BN_CLICKED as usize => {
@@ -1883,16 +1889,6 @@ unsafe extern "system" fn mgr_proc(
                             );
                             refresh_form_buttons();
                             refresh_live_preview();
-                            if id == ID_SCOPE_C && IsWindowVisible(hwnd).as_bool() {
-                                let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
-                                    Some(hwnd),
-                                    None,
-                                    None,
-                                    windows::Win32::Graphics::Gdi::RDW_ERASE
-                                        | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
-                                        | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
-                                );
-                            }
                             LRESULT(0)
                         }
                         ID_CONSOLE if code == BN_CLICKED as usize => {
@@ -1910,16 +1906,6 @@ unsafe extern "system" fn mgr_proc(
                             );
                             refresh_form_buttons();
                             refresh_live_preview();
-                            if id == ID_SCOPE_C && IsWindowVisible(hwnd).as_bool() {
-                                let _ = windows::Win32::Graphics::Gdi::RedrawWindow(
-                                    Some(hwnd),
-                                    None,
-                                    None,
-                                    windows::Win32::Graphics::Gdi::RDW_ERASE
-                                        | windows::Win32::Graphics::Gdi::RDW_INVALIDATE
-                                        | windows::Win32::Graphics::Gdi::RDW_ALLCHILDREN,
-                                );
-                            }
                             LRESULT(0)
                         }
                         ID_PROG_B if code == BN_CLICKED as usize => {
@@ -3190,7 +3176,14 @@ fn browse_for_file(edit_id: usize, filter_key: &str) {
         .encode_utf16()
         .chain([0, 0])
         .collect();
-    let initial = text_of(mgr(), edit_id);
+    let raw_initial = text_of(mgr(), edit_id);
+    let mut initial = raw_initial.trim().trim_matches('"');
+    if edit_id == ID_ICON_E
+        && let Some((head, tail)) = initial.rsplit_once(',')
+        && tail.trim().parse::<i32>().is_ok()
+    {
+        initial = head.trim().trim_matches('"');
+    }
     let mut file = [0u16; 32768];
     let initial: Vec<u16> = initial.encode_utf16().take(file.len() - 1).collect();
     file[..initial.len()].copy_from_slice(&initial);
@@ -3211,7 +3204,16 @@ fn browse_for_file(edit_id: usize, filter_key: &str) {
             | windows::Win32::UI::Controls::Dialogs::OPEN_FILENAME_FLAGS(0x0000_0008), // OFN_NOCHANGEDIR
         ..Default::default()
     };
-    let picked = unsafe { GetOpenFileNameW(&mut ofn) };
+    let mut picked = unsafe { GetOpenFileNameW(&mut ofn) };
+    // Invalid characters in the prefilled box make GetOpenFileNameW abort
+    // silently with FNERR_INVALIDFILENAME (0x3002); retry once blank.
+    if !picked.as_bool()
+        && file[0] != 0
+        && unsafe { windows::Win32::UI::Controls::Dialogs::CommDlgExtendedError().0 == 0x3002 }
+    {
+        file[0] = 0;
+        picked = unsafe { GetOpenFileNameW(&mut ofn) };
+    }
     if picked.as_bool() {
         let len = file.iter().position(|ch| *ch == 0).unwrap_or(file.len());
         let path = String::from_utf16_lossy(&file[..len]);

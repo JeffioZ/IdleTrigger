@@ -124,13 +124,26 @@ pub(crate) fn tables(document: &DocumentMut, key: &str) -> Result<Vec<Entry>, St
     }
 }
 
-pub(crate) fn patch(table: &mut Table, previous: &Table, next: &Table, repair: bool) {
+pub(crate) fn patch(
+    table: &mut Table,
+    previous: &Table,
+    next: &Table,
+    repair: bool,
+    known_keys: &[&str],
+) {
     // Retain the old sorted update order without allocating strings/tree nodes.
     let mut keys: Vec<_> = previous
         .iter()
         .chain(next.iter())
         .map(|(key, _)| key)
         .collect();
+    if repair {
+        // When repairing a broken entry, also inspect every known schema key
+        // so mistyped optional fields omitted by `previous` and `next` (default
+        // empty/false/0) are removed, while unrecognized future-version keys
+        // outside `known_keys` stay untouched for rollback safety.
+        keys.extend(known_keys.iter().copied());
+    }
     keys.sort_unstable();
     keys.dedup();
     for key in keys {

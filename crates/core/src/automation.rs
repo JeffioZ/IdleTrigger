@@ -208,17 +208,32 @@ fn normalize_rules(rules: Vec<Rule>) -> Vec<Rule> {
         return Vec::new();
     }
     let mut out = Vec::with_capacity(rules.len());
+    let reserved_ids: std::collections::BTreeSet<String> = rules
+        .iter()
+        .map(|r| r.id.trim().to_lowercase())
+        .filter(|id| !id.is_empty())
+        .collect();
     let mut seen_ids: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for (index, mut r) in rules.into_iter().enumerate() {
         r.id = r.id.trim().to_string();
         if r.id.is_empty() {
             r.id = format!("rule-{}", index + 1);
-        }
-        let base = r.id.clone();
-        let mut suffix = index + 1;
-        while seen_ids.contains(&r.id.to_lowercase()) {
-            r.id = format!("{base}-{suffix}");
-            suffix += 1;
+            let mut suffix = index + 2;
+            while seen_ids.contains(&r.id.to_lowercase())
+                || reserved_ids.contains(&r.id.to_lowercase())
+            {
+                r.id = format!("rule-{suffix}");
+                suffix += 1;
+            }
+        } else if seen_ids.contains(&r.id.to_lowercase()) {
+            let base = r.id.clone();
+            let mut suffix = index + 1;
+            while seen_ids.contains(&r.id.to_lowercase())
+                || reserved_ids.contains(&r.id.to_lowercase())
+            {
+                r.id = format!("{base}-{suffix}");
+                suffix += 1;
+            }
         }
         seen_ids.insert(r.id.to_lowercase());
         r.name = r.name.trim().to_string();
@@ -243,6 +258,9 @@ fn normalize_rules(rules: Vec<Rule>) -> Vec<Rule> {
         }
         if !(0..=MAX_IDLE_MINUTES).contains(&r.max_wait_minutes) {
             r.max_wait_minutes = 0;
+        }
+        if r.trigger != TRIGGER_BATTERY_BELOW && !(0..=100).contains(&r.battery_level) {
+            r.battery_level = 0;
         }
         r.days = normalize_days(&r.days);
         // Older time-window rules used an empty day list to mean every day.
@@ -460,10 +478,7 @@ fn validate_prepared_rule(raw: &Rule, normalized: &Rule) -> Result<(), String> {
             "max_wait_minutes must be between 0 and {MAX_IDLE_MINUTES}"
         ));
     }
-    if raw.battery_level < 0 || raw.battery_level > 100 {
-        return Err("battery_level must be between 0 and 100".into());
-    }
-    if raw.trigger == TRIGGER_BATTERY_BELOW && (raw.battery_level == 0 || raw.battery_level > 95) {
+    if raw.trigger == TRIGGER_BATTERY_BELOW && !(1..=95).contains(&raw.battery_level) {
         return Err("battery_below requires battery_level between 1 and 95".into());
     }
     if is_event_action(&raw.action)
@@ -618,6 +633,10 @@ pub fn weekday_key(day_of_week_sunday_zero: usize) -> &'static str {
 pub struct RuntimeState {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last_occurrences: BTreeMap<String, String>,
+    /// True while IdleTrigger cleared Windows' `ColorPrevalence` taskbar accent
+    /// for light mode and should restore it on the next switch back to dark.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restore_taskbar_accent: bool,
 }
 
 impl RuntimeState {
@@ -941,8 +960,10 @@ mod tests {
             rule("a", ACTION_LOCK, TRIGGER_DAILY),
             rule("a-2", ACTION_LOCK, TRIGGER_DAILY),
         ];
-        let ids: std::collections::BTreeSet<_> =
-            normalize_rules(rules).into_iter().map(|r| r.id).collect();
+        let normalized = normalize_rules(rules);
+        assert_eq!(normalized[0].id, "a");
+        assert_eq!(normalized[2].id, "a-2");
+        let ids: std::collections::BTreeSet<_> = normalized.into_iter().map(|r| r.id).collect();
         assert_eq!(ids.len(), 3);
     }
 }

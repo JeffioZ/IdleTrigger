@@ -230,7 +230,7 @@ fn app_data_dir_ready(dir: &Path) -> bool {
     if std::fs::create_dir_all(dir).is_err() {
         return false;
     }
-    let probe = dir.join(".write-probe");
+    let probe = dir.join(format!(".write-probe-{}", std::process::id()));
     let writable = std::fs::OpenOptions::new()
         .write(true)
         .create(true)

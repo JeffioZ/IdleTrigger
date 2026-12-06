@@ -391,12 +391,8 @@ unsafe fn control_rect(hwnd: HWND) -> Option<[i32; 4]> {
             y: rect.top,
         };
         let _ = ScreenToClient(GetParent(hwnd).ok()?, &mut origin);
-        Some([
-            origin.x,
-            origin.y,
-            rect.right - rect.left,
-            rect.bottom - rect.top,
-        ])
+        let width = crate::list_style::unshrunk_width(hwnd, rect.right - rect.left);
+        Some([origin.x, origin.y, width, rect.bottom - rect.top])
     }
 }
 

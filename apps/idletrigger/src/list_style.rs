@@ -116,6 +116,7 @@ struct ListState {
     wheel_delta: Cell<i32>,
     painted: Cell<(i32, i32, i32, bool)>,
     lane: Cell<i32>,
+    full_width: Cell<i32>,
     redraw: Cell<bool>,
     row_height: Cell<i32>,
 }
@@ -139,6 +140,26 @@ static LANE_DRAG: std::sync::Mutex<Option<(isize, i32)>> = std::sync::Mutex::new
 
 pub fn is_scrollbar(hwnd: HWND) -> bool {
     unsafe { GetWindowSubclass(hwnd, Some(bar_proc), SUBCLASS, None).as_bool() }
+}
+
+/// Restores the host-assigned unnarrowed width of a painted-lane LISTBOX so
+/// DPI rescaling never treats our scrollbar-lane shrink as a layout change
+/// and subtracts the lane width cumulatively across DPI/text-scale changes.
+pub(crate) fn unshrunk_width(hwnd: HWND, actual_width: i32) -> i32 {
+    unsafe {
+        let mut data = 0;
+        if GetWindowSubclass(hwnd, Some(list_proc), SUBCLASS, Some(&mut data)).as_bool() {
+            let state = &*(data as *const ListState);
+            if state.bar.is_invalid()
+                && state.lane.get() > 0
+                && actual_width == state.lane.get()
+                && state.full_width.get() > actual_width
+            {
+                return state.full_width.get();
+            }
+        }
+        actual_width
+    }
 }
 pub fn refresh(hwnd: HWND) {
     unsafe {
@@ -644,6 +665,7 @@ pub fn install(list: HWND) {
             wheel_delta: Cell::new(0),
             painted: Cell::new((0, 0, 0, false)),
             lane: Cell::new(0),
+            full_width: Cell::new(0),
             redraw: Cell::new(true),
             row_height: Cell::new(30),
         }));
@@ -741,9 +763,10 @@ unsafe fn sync(list: HWND, state: &ListState) {
             // Comparing against the width WE set (not the recomputed
             // target) is what keeps the shrink from collapsing on itself.
             if target >= 1 && client.right != state.lane.get() {
-                state.lane.set(target);
                 let mut frame = RECT::default();
                 if GetWindowRect(list, &mut frame).is_ok() {
+                    state.full_width.set(frame.right - frame.left);
+                    state.lane.set(target);
                     let mut origin = windows::Win32::Foundation::POINT {
                         x: frame.left,
                         y: frame.top,

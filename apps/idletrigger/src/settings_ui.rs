@@ -2259,6 +2259,27 @@ pub fn refresh_language() {
     ] {
         set_text(hwnd, id, &t_pub(key));
     }
+    let title_font = crate::kit::fonts::page_title();
+    for id in [
+        ID_PAGE_TITLE_POWER,
+        ID_PAGE_TITLE_THEME,
+        ID_PAGE_TITLE_APPEARANCE,
+        ID_PAGE_TITLE_NOTIFICATIONS,
+        ID_PAGE_TITLE_APP,
+    ] {
+        unsafe {
+            if let Ok(control) = GetDlgItem(Some(hwnd), id)
+                && !control.is_invalid()
+            {
+                let _ = SendMessageW(
+                    control,
+                    WM_SETFONT,
+                    Some(WPARAM(title_font.0 as usize)),
+                    Some(LPARAM(0)),
+                );
+            }
+        }
+    }
     set_text(
         hwnd,
         ID_VERSION,

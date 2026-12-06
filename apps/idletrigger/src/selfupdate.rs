@@ -882,7 +882,10 @@ struct SemVer {
 
 fn parse_semver(value: &str) -> Option<SemVer> {
     let (main, _build) = value.split_once('+').unwrap_or((value, ""));
-    let (core, pre) = main.split_once('-').unwrap_or((main, ""));
+    let (core, pre_opt) = match main.split_once('-') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (main, None),
+    };
     let mut parts = core.split('.');
     let mut numbers = [0u64; 3];
     for slot in numbers.iter_mut() {
@@ -895,18 +898,21 @@ fn parse_semver(value: &str) -> Option<SemVer> {
     if parts.next().is_some() {
         return None;
     }
-    let pre = if pre.is_empty() {
-        Vec::new()
-    } else {
-        pre.split('.')
-            .filter(|id| !id.is_empty())
-            .map(|id| match id.parse::<u64>() {
-                Ok(number) if !id.starts_with('0') || number == 0 && id.len() == 1 => {
-                    PreId::Num(number)
-                }
-                _ => PreId::Alnum(id.to_string()),
-            })
-            .collect()
+    let pre = match pre_opt {
+        None => Vec::new(),
+        Some(pre) => {
+            if pre.is_empty() || pre.split('.').any(|id| id.is_empty()) {
+                return None;
+            }
+            pre.split('.')
+                .map(|id| match id.parse::<u64>() {
+                    Ok(number) if !id.starts_with('0') || number == 0 && id.len() == 1 => {
+                        PreId::Num(number)
+                    }
+                    _ => PreId::Alnum(id.to_string()),
+                })
+                .collect()
+        }
     };
     Some(SemVer { core: numbers, pre })
 }
@@ -2082,5 +2088,13 @@ mod tests {
             .is_ok()
         );
         assert!(parse_api_asset(&payload("2.9.0", true), "2.9.0", &PRIMARY).is_err());
+    }
+
+    #[test]
+    fn parse_semver_rejects_empty_prerelease_segments() {
+        assert!(parse_semver("2.9.0-").is_none());
+        assert!(parse_semver("2.9.0-rc..1").is_none());
+        assert!(parse_semver("2.9.0-.1").is_none());
+        assert!(parse_semver("2.9.0-rc.1").is_some());
     }
 }

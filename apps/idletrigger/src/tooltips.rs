@@ -128,8 +128,13 @@ pub fn register_controls(window: HWND) {
     }
 }
 
+static LAST_WIDTH: AtomicIsize = AtomicIsize::new(-1);
+static LAST_TEXTS: std::sync::Mutex<std::collections::BTreeMap<(isize, usize), String>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 /// Unregister child handles from the shared tooltip before a secondary form destroys.
 pub fn unregister_controls(window: HWND) {
+    crate::runtime::lock(&LAST_TEXTS).retain(|(owner, _), _| *owner != window.0 as isize);
     unsafe {
         let tip = HWND(TOOLTIP_HWND.load(Ordering::SeqCst) as *mut _);
         if tip.is_invalid() {
@@ -242,7 +247,7 @@ fn status_theme_schedule() -> String {
 /// Every panel tool: control id plus its caption source. Action buttons
 /// describe what they do; only real toggles carry the enabled/disabled
 /// state line.
-const TOOLS: [(usize, TipSource); 42] = [
+const TOOLS: [(usize, TipSource); 43] = [
     (crate::ctx_ui::ID_GROUPED, TipSource::Key("tip_ctx_submenu")),
     (crate::ctx_ui::ID_COPY, TipSource::Key("tip_ctx_copy")),
     (crate::ctx_ui::ID_QUOTE, TipSource::Key("tip_ctx_quote")),
@@ -319,6 +324,10 @@ const TOOLS: [(usize, TipSource); 42] = [
     ),
     (crate::IDC_THEME_SWITCH, TipSource::Key("tip_theme_switch")),
     (crate::IDC_THEME_REPAIR, TipSource::Key("tip_theme_repair")),
+    (
+        crate::IDC_APPEARANCE,
+        TipSource::Key("settings_appearance_page_hint"),
+    ),
     (crate::IDC_MANAGE_BUTTON, TipSource::Key("tip_automation")),
     (
         crate::IDC_AUTOMATION_NEW,
@@ -383,9 +392,10 @@ pub fn refresh_all(panel: HWND) {
             return;
         }
         // The wrap width and font were fixed at creation; keep both in step
-        // with the target window's current DPI.
-        let _dpi = crate::dpi::Scope::window(panel);
-        static LAST_WIDTH: AtomicIsize = AtomicIsize::new(-1);
+        // with the active interactive window's DPI so the panel's 1 Hz refresh
+        // never clobbers a modal window's tooltip font on another monitor.
+        let dpi_owner = crate::active_modal_window().unwrap_or(panel);
+        let _dpi = crate::dpi::Scope::window(dpi_owner);
         let width = crate::scale_pub(360) as isize;
         if LAST_WIDTH.swap(width, Ordering::SeqCst) != width {
             let _ = SendMessageW(
@@ -401,9 +411,7 @@ pub fn refresh_all(panel: HWND) {
                 Some(LPARAM(0)),
             );
         }
-        static LAST: std::sync::Mutex<std::collections::BTreeMap<(isize, usize), String>> =
-            std::sync::Mutex::new(std::collections::BTreeMap::new());
-        let mut last = crate::runtime::lock(&LAST);
+        let mut last = crate::runtime::lock(&LAST_TEXTS);
         for (slot, (id, source)) in TOOLS.into_iter().enumerate() {
             let text = source.render();
             if last.get(&(panel.0 as isize, slot)).map(String::as_str) == Some(text.as_str()) {
@@ -705,6 +713,8 @@ pub(crate) fn on_panel_destroyed() {
     TOOLTIP_HWND.store(0, Ordering::SeqCst);
     FOCUS_TIP.store(0, Ordering::SeqCst);
     SUPPRESS.store(false, Ordering::SeqCst);
+    LAST_WIDTH.store(-1, Ordering::SeqCst);
+    crate::runtime::lock(&LAST_TEXTS).clear();
 }
 
 /// The shared tooltip control's window (regression tests).

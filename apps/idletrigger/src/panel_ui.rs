@@ -291,6 +291,9 @@ unsafe fn draw_section_static(
     };
     let color = if high_contrast { p.text } else { p.text2 };
     let mut text: Vec<u16> = label.encode_utf16().collect();
+    if text.is_empty() {
+        return;
+    }
     let mut measured = *bounds;
     unsafe {
         gdi::SetTextColor(dc, COLORREF(color));
@@ -300,10 +303,14 @@ unsafe fn draw_section_static(
             dc,
             &mut text,
             &mut measured,
-            gdi::DT_LEFT | gdi::DT_VCENTER | gdi::DT_SINGLELINE | gdi::DT_CALCRECT,
+            gdi::DT_LEFT
+                | gdi::DT_VCENTER
+                | gdi::DT_SINGLELINE
+                | gdi::DT_NOPREFIX
+                | gdi::DT_CALCRECT,
         );
         let mut text_bounds = *bounds;
-        if !high_contrast && !text.is_empty() {
+        if !high_contrast {
             let glyph = match section_index {
                 0 => Some("\u{E7E8}"), // Power & Idle
                 1 => Some("\u{E823}"), // Automation
@@ -332,7 +339,11 @@ unsafe fn draw_section_static(
             dc,
             &mut text,
             &mut text_bounds,
-            gdi::DT_LEFT | gdi::DT_VCENTER | gdi::DT_SINGLELINE | gdi::DT_END_ELLIPSIS,
+            gdi::DT_LEFT
+                | gdi::DT_VCENTER
+                | gdi::DT_SINGLELINE
+                | gdi::DT_NOPREFIX
+                | gdi::DT_END_ELLIPSIS,
         );
         gdi::SelectObject(dc, old);
     }
@@ -741,8 +752,11 @@ pub(crate) fn sync_update_row() {
         if GetClientRect(panel, &mut client).is_err() {
             return;
         }
-        if client.bottom - client.top == scale(target) {
-            return; // Already at the demanded height.
+        let current_h = viewport::content_size(panel)
+            .map(|(_, h)| h)
+            .unwrap_or(client.bottom - client.top);
+        if current_h == scale(target) {
+            return; // Already at the demanded content height.
         }
         // The link row sits in its own zone below the footer card: CARD_GAP
         // above the link, LINK_BOX_H for the link, PAD below it. The zone
@@ -753,6 +767,7 @@ pub(crate) fn sync_update_row() {
         let dy = scale(target) - (client.bottom - client.top);
         let mut window = RECT::default();
         if GetWindowRect(panel, &mut window).is_ok() {
+            viewport::begin_layout(panel);
             let _ = SetWindowPos(
                 panel,
                 None,
@@ -815,9 +830,14 @@ pub(crate) fn refresh_update_button() {
         }
         // Update-row rhythm: CARD_GAP below the footer card above (it is a
         // separate block, not a card row), PAD to the bottom border like
-        // every other outer margin.
+        // every other outer margin. Anchor to the full content height minus
+        // the live vertical scroll offset so constrained/scrolled viewports
+        // never overlap middle cards with the update links.
+        let (content_h, scroll_y) = viewport::metrics(panel)
+            .map(|(h, _, pos)| (h, pos))
+            .unwrap_or((client.bottom - client.top, 0));
         let link_h = scale(LINK_BOX_H);
-        let link_y = client.bottom - scale(PAD) - link_h;
+        let link_y = content_h - scale(PAD) - link_h - scroll_y;
         let card_w = PANEL_CLIENT_WIDTH - 2 * PAD;
         // The links lay out as one centered group, not per-slot: an English
         // caption can run wider than a quarter slot, and a slot-centered

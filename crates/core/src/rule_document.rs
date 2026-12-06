@@ -162,11 +162,31 @@ pub fn update(document: &mut DocumentMut, base: &[Rule], proposed: &[Rule]) -> R
             let mut table = existing[index].table.clone().unwrap_or_default();
             let previous = encoded(&current[index])?;
             let next = encoded(rule)?;
+            const KNOWN_KEYS: &[&str] = &[
+                "id",
+                "name",
+                "enabled",
+                "action",
+                "trigger",
+                "time",
+                "end_time",
+                "date",
+                "days",
+                "process_logic",
+                "processes",
+                "keep_screen_on",
+                "idle_minutes",
+                "warning_seconds",
+                "blocked_policy",
+                "max_wait_minutes",
+                "battery_level",
+            ];
             toml_rules::patch(
                 &mut table,
                 &previous,
                 &next,
                 existing_issues.iter().any(|issue| issue.index == index),
+                KNOWN_KEYS,
             );
             output.push(table, true);
         } else {
@@ -344,5 +364,42 @@ unknown = 123 # keep this
         let (reloaded, reloaded_issues) = read(&saved).unwrap();
         assert_eq!(reloaded_issues.len(), 1, "{reloaded_issues:?}");
         assert_eq!(reloaded, next);
+    }
+
+    #[test]
+    fn repairing_mistyped_optional_key_clears_it_while_preserving_unknown_keys() {
+        let mut doc: DocumentMut = r#"[[automation_rules]]
+id = "broken"
+name = "Daily Lock"
+enabled = true
+action = "lock"
+trigger = "daily"
+time = "23:00"
+days = "mon"
+future_v3_flag = true
+"#
+        .parse()
+        .unwrap();
+        let (base, issues) = read(&doc).unwrap();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        let mut repaired = base.clone();
+        repaired[0].enabled = true;
+        repaired[0].name = "Daily Lock".into();
+        repaired[0].action = auto::ACTION_LOCK.into();
+        repaired[0].trigger = auto::TRIGGER_DAILY.into();
+        repaired[0].time = "23:00".into();
+        repaired[0].warning_seconds = 60;
+        let (repaired, repaired_issues) = auto::prepare_rules(&repaired);
+        assert!(repaired_issues.is_empty(), "{repaired_issues:?}");
+        update(&mut doc, &base, &repaired).unwrap();
+        let text = doc.to_string();
+        assert!(
+            text.contains("future_v3_flag = true"),
+            "unknown future key must survive repair: {text}"
+        );
+        let saved: DocumentMut = text.parse().unwrap();
+        let (reloaded, reloaded_issues) = read(&saved).unwrap();
+        assert!(reloaded_issues.is_empty(), "{reloaded_issues:?}");
+        assert_eq!(reloaded, repaired);
     }
 }

@@ -504,13 +504,13 @@ fn apply_windows_theme(dark: bool) -> Result<(), String> {
                 // taskbar accent. Best effort: a failure never rolls back the
                 // theme switch itself.
                 match disable_taskbar_accent_in_light(hkey) {
-                    Ok(true) => RESTORE_TASKBAR_ACCENT.store(true, Ordering::SeqCst),
+                    Ok(true) => crate::automation::set_restore_taskbar_accent(true),
                     Ok(false) => {}
                     Err(error) => {
                         crate::log_line(&format!("disable taskbar accent in light failed: {error}"))
                     }
                 }
-            } else if RESTORE_TASKBAR_ACCENT.swap(false, Ordering::SeqCst)
+            } else if crate::automation::take_restore_taskbar_accent()
                 && let Err(error) = restore_taskbar_accent_in_dark(hkey)
             {
                 crate::log_line(&format!("restore taskbar accent in dark failed: {error}"));
@@ -521,7 +521,6 @@ fn apply_windows_theme(dark: bool) -> Result<(), String> {
     }
 }
 
-static RESTORE_TASKBAR_ACCENT: AtomicBool = AtomicBool::new(false);
 static SHELL_WAIT_LOGGED: AtomicBool = AtomicBool::new(false);
 
 fn shell_tray_ready() -> bool {

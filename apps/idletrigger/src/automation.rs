@@ -85,7 +85,38 @@ pub static STATE_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 // the same-day dedup absorbs it and the next persist rewrites whole state.
 pub static RUNTIME_STATE: Mutex<auto::RuntimeState> = Mutex::new(auto::RuntimeState {
     last_occurrences: BTreeMap::new(),
+    restore_taskbar_accent: false,
 });
+
+/// Persists whether dark-mode return should restore Windows' taskbar accent.
+pub(crate) fn set_restore_taskbar_accent(value: bool) {
+    let changed = {
+        let mut state = crate::runtime::lock(&RUNTIME_STATE);
+        if state.restore_taskbar_accent == value {
+            false
+        } else {
+            state.restore_taskbar_accent = value;
+            true
+        }
+    };
+    if changed && let Err(error) = persist_state() {
+        crate::log_line(&format!("save taskbar accent state failed: {error}"));
+    }
+}
+
+/// Consumes and clears the persisted taskbar-accent restore flag.
+pub(crate) fn take_restore_taskbar_accent() -> bool {
+    let was_set = {
+        let mut state = crate::runtime::lock(&RUNTIME_STATE);
+        let prev = state.restore_taskbar_accent;
+        state.restore_taskbar_accent = false;
+        prev
+    };
+    if was_set && let Err(error) = persist_state() {
+        crate::log_line(&format!("save taskbar accent state failed: {error}"));
+    }
+    was_set
+}
 
 /// An event action waiting for the countdown window.
 #[derive(Clone)]
@@ -596,13 +627,13 @@ pub fn on_resume() {
 /// Battery transitions edge-detect per rule: a rule fires once when the
 /// percentage drops below its level, then re-arms when it climbs back to the
 /// level. Replaces the armed bookkeeping with a small fired set.
-pub fn on_battery(percent: i32) {
+pub fn on_battery(ac_online: bool, percent: i32) {
     if (0..=100).contains(&percent) {
-        receive_events(auto::TRIGGER_BATTERY_BELOW, Some(percent));
+        receive_events(auto::TRIGGER_BATTERY_BELOW, Some((ac_online, percent)));
     }
 }
 
-fn receive_events(trigger: &str, battery_percent: Option<i32>) {
+fn receive_events(trigger: &str, battery: Option<(bool, i32)>) {
     // Match rules, merge events and reload under the same lock, so disable /
     // re-enable or an edit cannot revive an event from an earlier rule version.
     let _configuration = crate::runtime::config_writer();
@@ -617,9 +648,14 @@ fn receive_events(trigger: &str, battery_percent: Option<i32>) {
         .iter()
         .filter(|rule| rule.enabled && rule.trigger == trigger)
     {
-        if let Some(percent) = battery_percent {
-            if percent >= rule.battery_level {
+        if let Some((ac_online, percent)) = battery {
+            // Only re-arm once the real battery percentage actually climbs back
+            // above the threshold (+2% hysteresis), never on a brief AC bounce.
+            if percent >= (rule.battery_level + 2).min(100) {
                 fired.remove(&rule.id);
+                continue;
+            }
+            if ac_online || percent >= rule.battery_level {
                 continue;
             }
             if !fired.insert(rule.id.clone()) {

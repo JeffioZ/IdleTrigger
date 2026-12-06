@@ -942,8 +942,9 @@ unsafe extern "system" fn hidden_proc(
                 if let Some(message) = selfupdate::take_feedback() {
                     showed_dialog = true;
                     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK};
+                    let owner = active_modal_window().unwrap_or_else(|| hwnd(&PANEL));
                     let _ = windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
-                        Some(hwnd(&PANEL)),
+                        Some(owner),
                         PCWSTR(wide(&message).as_ptr()),
                         PCWSTR(wide(&t_pub("app_title")).as_ptr()),
                         MB_OK | MB_ICONINFORMATION,
@@ -994,6 +995,7 @@ unsafe extern "system" fn hidden_proc(
                         warning::hide_warning("power resume");
                         popups::restart_after_resume();
                     }
+                    retire_expired_timed_nosleep();
                     refresh_battery();
                     apply_stay_awake();
                     display_recovery::environment_changed(false, true);
@@ -1900,7 +1902,7 @@ fn create_windows() {
             );
         }
         row += CHIP_H + LABEL_GAP;
-        let power_summary = owner_static(
+        let power_summary = panel_controls::owner_static_tip(
             &ControlSpec {
                 parent: panel,
                 label: String::new(),
@@ -1984,7 +1986,7 @@ fn create_windows() {
         );
         CHK_AUTOMATION.store(chk_automation.0 as isize, Ordering::SeqCst);
         row += BUTTON_H + LABEL_GAP;
-        let automation_summary = owner_static(
+        let automation_summary = panel_controls::owner_static_tip(
             &ControlSpec {
                 parent: panel,
                 label: String::new(),
@@ -2108,7 +2110,7 @@ fn create_windows() {
             );
         }
         row += CHIP_H + LABEL_GAP;
-        let theme_schedule = owner_static(
+        let theme_schedule = panel_controls::owner_static_tip(
             &ControlSpec {
                 parent: panel,
                 label: String::new(),
@@ -2774,15 +2776,18 @@ fn show_panel() {
     }
 }
 
-fn active_modal_window() -> Option<HWND> {
+pub(crate) fn active_modal_window() -> Option<HWND> {
     use crate::kit::registry::Kind;
+    use windows::Win32::UI::WindowsAndMessaging::GetLastActivePopup;
     // Modal-depth priority: the picker outranks the embedded editor pane,
     // which outranks the manager root; the ctx manager and settings ride
     // the panel behind them. Top-level HWNDs come from the kit registry;
     // the editor pane is a manager child, so surface its root — callers
     // do SetForegroundWindow/restore on the result, which are no-ops on a
-    // child window.
-    [
+    // child window. If any modal window (or the panel itself) owns a live
+    // native popup (MessageBoxW / file dialog), surface that popup instead
+    // so tray clicks never hide or expose a disabled owner behind it.
+    let top_modal = [
         crate::kit::registry::hwnd_of(Kind::ProcessPicker),
         Some(unsafe {
             windows::Win32::UI::WindowsAndMessaging::GetAncestor(
@@ -2796,7 +2801,22 @@ fn active_modal_window() -> Option<HWND> {
     ]
     .into_iter()
     .flatten()
-    .find(|window| !window.is_invalid() && unsafe { IsWindowVisible(*window).as_bool() })
+    .find(|window| !window.is_invalid() && unsafe { IsWindowVisible(*window).as_bool() });
+    if let Some(window) = top_modal {
+        let popup = unsafe { GetLastActivePopup(window) };
+        if !popup.is_invalid() && popup != window && unsafe { IsWindowVisible(popup).as_bool() } {
+            return Some(popup);
+        }
+        return Some(window);
+    }
+    let panel = hwnd(&PANEL);
+    if !panel.is_invalid() {
+        let popup = unsafe { GetLastActivePopup(panel) };
+        if !popup.is_invalid() && popup != panel && unsafe { IsWindowVisible(popup).as_bool() } {
+            return Some(popup);
+        }
+    }
+    None
 }
 
 fn toggle_panel() {
@@ -2983,9 +3003,12 @@ pub(crate) fn warn_dialog(heading: &str, body: &str) {
     let text_wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
     let title_wide: Vec<u16> = t_pub("app_title").encode_utf16().chain([0]).collect();
     unsafe {
-        let active = windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow();
+        let owner = active_modal_window().or_else(|| {
+            let active = windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow();
+            (!active.is_invalid()).then_some(active)
+        });
         let _ = windows::Win32::UI::WindowsAndMessaging::MessageBoxW(
-            (!active.is_invalid()).then_some(active),
+            owner,
             PCWSTR(text_wide.as_ptr()),
             PCWSTR(title_wide.as_ptr()),
             windows::Win32::UI::WindowsAndMessaging::MB_OK
@@ -3006,6 +3029,7 @@ fn hot_reload_config() -> Result<(), String> {
     apply_language(&config.language);
     ctxmenu::sync("reload");
     ctx_ui::refresh_config_state();
+    automation_ui::refresh_config_state();
     theme_engine::wake();
     sync_logging();
     system::unregister_all();
@@ -3043,7 +3067,9 @@ fn spawn_config_watcher() {
                     if observed.as_ref() == Some(&text) {
                         return;
                     }
-                    if runtime::config_source().as_ref() != Some(&text) {
+                    if runtime::config_source().as_ref() != Some(&text)
+                        || runtime::has_reload_error()
+                    {
                         let posted = unsafe {
                             PostMessageW(
                                 Some(hwnd(&HIDDEN)),
@@ -3569,6 +3595,17 @@ pub(crate) fn clear_timed_nosleep() {
     }
 }
 
+/// Retires an already-expired timed override (e.g. after sleep/hibernate when
+/// QPC `Instant` passed `until` while the Win32 timer was paused).
+fn retire_expired_timed_nosleep() {
+    let expired = crate::runtime::lock(&NOSLEEP_TIMED)
+        .as_ref()
+        .is_some_and(|timed| std::time::Instant::now() >= timed.until);
+    if expired {
+        clear_timed_nosleep();
+    }
+}
+
 /// "Off" always means off: called when a save or an external reload turned
 /// the Stay Awake switch off (commit_config and hot_reload_config catch
 /// every such transition, including the monitor's mutual exclusion) and
@@ -3763,12 +3800,13 @@ fn refresh_battery() {
                     if blocked { "paused" } else { "resumed" }
                 ));
             }
-            // Battery-threshold triggers edge-detect on the polled percent;
-            // on AC the battery percent is meaningless, so skip dispatch.
-            if status.ACLineStatus != 0 {
-                automation::on_battery(100);
-            } else {
-                automation::on_battery(percent);
+            // Battery-threshold triggers edge-detect on the real polled
+            // percentage; ignore indeterminate AC/battery samples (255 or
+            // no-battery desktops) so a glitch neither fires nor re-arms.
+            let ac_known = status.ACLineStatus == 0 || status.ACLineStatus == 1;
+            let has_battery = status.BatteryFlag & 128 == 0;
+            if ac_known && has_battery && status.BatteryLifePercent <= 100 {
+                automation::on_battery(status.ACLineStatus == 1, status.BatteryLifePercent as i32);
             }
             if blocked != was_blocked
                 || old_ac != (status.ACLineStatus != 0)

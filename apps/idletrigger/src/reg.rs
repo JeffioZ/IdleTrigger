@@ -33,17 +33,21 @@ pub(crate) fn read_sz_open(hkey: HKEY, name: Option<&str>) -> Option<String> {
         return None;
     }
     let mut data = vec![0u8; size as usize];
+    let mut read_kind = REG_VALUE_TYPE::default();
     let status = unsafe {
         RegQueryValueExW(
             hkey,
             name_ptr,
             None,
-            None,
+            Some(&mut read_kind),
             Some(data.as_mut_ptr()),
             Some(&mut size),
         )
     };
-    if status != ERROR_SUCCESS {
+    if status != ERROR_SUCCESS
+        || !size.is_multiple_of(2)
+        || (read_kind != REG_SZ && read_kind != REG_EXPAND_SZ)
+    {
         return None;
     }
     let text: Vec<u16> = data[..size as usize]
@@ -53,7 +57,40 @@ pub(crate) fn read_sz_open(hkey: HKEY, name: Option<&str>) -> Option<String> {
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .take_while(|ch| *ch != 0)
         .collect();
-    Some(String::from_utf16_lossy(&text))
+    let value = String::from_utf16_lossy(&text);
+    if read_kind == REG_EXPAND_SZ || value.contains('%') {
+        Some(expand_env_vars(&value))
+    } else {
+        Some(value)
+    }
+}
+
+/// Expands `%VAR%` references (e.g. `%SystemRoot%\resources\Themes\aero.theme`)
+/// using the current process environment, leaving unknown tokens intact.
+fn expand_env_vars(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('%') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let name = &after[..end];
+        if !name.is_empty()
+            && let Ok(val) = std::env::var(name)
+        {
+            out.push_str(&val);
+        } else {
+            out.push('%');
+            out.push_str(name);
+            out.push('%');
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Opens `subkey` under `root` for reading (64-bit view when `wow64`) and

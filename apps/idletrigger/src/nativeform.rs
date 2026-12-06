@@ -924,6 +924,70 @@ pub fn set_form_tool_text(parent: HWND, control: HWND, text: &str) {
 }
 
 const FORM_TOOLTIP_CLEANUP_SUBCLASS: usize = 0x4954_5443; // "ITTC"
+const DRAG_FORWARD_SUBCLASS: usize = 0x4954_4446; // "ITDF"
+
+/// Forwards left-button presses on an `SS_NOTIFY` static to its root window as
+/// a caption drag. This lets tooltip-bearing summary statics receive
+/// `WM_MOUSEMOVE` for hover tips without turning their rows into drag dead
+/// zones (and without returning `HTTRANSPARENT`, which would re-enter
+/// `WindowFromPoint` inside `blank_drag_hit`).
+pub fn drag_forward_static(control: HWND) {
+    unsafe {
+        let _ = windows::Win32::UI::Shell::SetWindowSubclass(
+            control,
+            Some(drag_forward_proc),
+            DRAG_FORWARD_SUBCLASS,
+            0,
+        );
+    }
+}
+
+unsafe extern "system" fn drag_forward_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    subclass_id: usize,
+    _ref_data: usize,
+) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                let mut pt = windows::Win32::Foundation::POINT {
+                    x: (lparam.0 & 0xFFFF) as i16 as i32,
+                    y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+                };
+                if windows::Win32::Graphics::Gdi::ClientToScreen(hwnd, &mut pt).as_bool() {
+                    let root = windows::Win32::UI::WindowsAndMessaging::GetAncestor(
+                        hwnd,
+                        windows::Win32::UI::WindowsAndMessaging::GA_ROOT,
+                    );
+                    if !root.is_invalid() {
+                        let packed = (((pt.y as isize) & 0xFFFF) << 16) | (pt.x as isize & 0xFFFF);
+                        let _ = SendMessageW(
+                            root,
+                            WM_NCLBUTTONDOWN,
+                            Some(WPARAM(
+                                windows::Win32::UI::WindowsAndMessaging::HTCAPTION as usize,
+                            )),
+                            Some(LPARAM(packed)),
+                        );
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_NCDESTROY => {
+                let _ = windows::Win32::UI::Shell::RemoveWindowSubclass(
+                    hwnd,
+                    Some(drag_forward_proc),
+                    subclass_id,
+                );
+                windows::Win32::UI::Shell::DefSubclassProc(hwnd, msg, wparam, lparam)
+            }
+            _ => windows::Win32::UI::Shell::DefSubclassProc(hwnd, msg, wparam, lparam),
+        }
+    }
+}
 
 unsafe extern "system" fn form_tooltip_cleanup_proc(
     hwnd: HWND,

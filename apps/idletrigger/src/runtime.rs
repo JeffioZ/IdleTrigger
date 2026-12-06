@@ -285,6 +285,10 @@ pub(crate) fn commit_config(
     Ok(())
 }
 
+pub(crate) fn has_reload_error() -> bool {
+    lock(&LAST_RELOAD_ERROR).is_some()
+}
+
 pub(crate) fn edit_config(edit: impl FnOnce(&mut config::Config)) -> Result<(), String> {
     commit_config(|config, _| {
         edit(config);

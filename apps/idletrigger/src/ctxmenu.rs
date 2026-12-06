@@ -250,12 +250,10 @@ fn write_sz(path: &str, name: Option<&str>, value: &str) -> bool {
     } else {
         PCWSTR::null()
     };
-    let mut data: Vec<u8> = value
-        .encode_utf16()
-        .chain([0])
-        .flat_map(|ch| ch.to_le_bytes())
-        .collect();
-    data.truncate(1 << 20);
+    let value = value.split('\0').next().unwrap_or("");
+    let mut wide_val: Vec<u16> = value.encode_utf16().take((1 << 19) - 1).collect();
+    wide_val.push(0);
+    let data: Vec<u8> = wide_val.into_iter().flat_map(u16::to_le_bytes).collect();
     let ok = unsafe { RegSetValueExW(hkey, name_ptr, None, REG_SZ, Some(&data)) } == ERROR_SUCCESS;
     unsafe {
         let _ = RegCloseKey(hkey);

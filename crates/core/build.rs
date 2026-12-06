@@ -44,9 +44,8 @@ fn lz4_compress(src: &[u8]) -> Vec<u8> {
 
     let mut anchor = 0usize;
     let mut pos = 0usize;
-    let limit = len.saturating_sub(MIN_MATCH);
 
-    while pos <= limit {
+    while pos + MIN_MATCH <= len {
         let h = hash4(pos);
         let mut cand = head[h];
         prev[pos] = cand;
@@ -92,7 +91,7 @@ fn lz4_compress(src: &[u8]) -> Vec<u8> {
 
             let next = pos + best_len;
             let mut i = pos + 1;
-            while i < next && i <= limit {
+            while i < next && i + MIN_MATCH <= len {
                 let hi = hash4(i);
                 prev[i] = head[hi];
                 head[hi] = i as u32;

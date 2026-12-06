@@ -1426,10 +1426,25 @@ unsafe extern "system" fn picker_proc(
 pub fn refresh_language() {
     let pk = HWND(PICKER_HWND.load(Ordering::SeqCst) as *mut _);
     if !pk.is_invalid() {
+        let _dpi = crate::dpi::Scope::window(pk);
         set_text(pk, &t_pub("process_picker_title"));
         crate::nativeform::cue_banner(get_dlg_item(pk, PK_SEARCH), "process_picker_search_hint");
         for &(id, key) in PICKER_TEXTS {
             set_text(get_dlg_item(pk, id), &t_pub(key));
+        }
+        unsafe {
+            let _ = SendMessageW(
+                get_dlg_item(pk, PK_HEADING),
+                WM_SETFONT,
+                Some(WPARAM(crate::kit::fonts::page_title().0 as usize)),
+                Some(LPARAM(0)),
+            );
+            let _ = SendMessageW(
+                get_dlg_item(pk, PK_PREVIEW_TITLE),
+                WM_SETFONT,
+                Some(WPARAM(crate::kit::fonts::section().0 as usize)),
+                Some(LPARAM(0)),
+            );
         }
         // Re-derive the empty-overlay caption for the new language; its
         // text normally only refreshes from apply_filter.

@@ -42,6 +42,7 @@ pub(crate) fn measured_text_width(parent: HWND, font: HFONT, label: &str) -> i32
             &mut bounds,
             windows::Win32::Graphics::Gdi::DT_LEFT
                 | windows::Win32::Graphics::Gdi::DT_SINGLELINE
+                | windows::Win32::Graphics::Gdi::DT_NOPREFIX
                 | windows::Win32::Graphics::Gdi::DT_CALCRECT,
         );
         windows::Win32::Graphics::Gdi::SelectObject(hdc, old);
@@ -50,7 +51,7 @@ pub(crate) fn measured_text_width(parent: HWND, font: HFONT, label: &str) -> i32
             return 0;
         }
         let dpi = scale(96).max(96);
-        (bounds.right - bounds.left) * 96 / dpi
+        ((bounds.right - bounds.left) * 96 + dpi - 1) / dpi
     }
 }
 
@@ -162,6 +163,18 @@ pub(crate) fn owner_static(spec: &ControlSpec, height: i32) -> HWND {
     unsafe {
         let hwnd_ = create_control(spec, w!("STATIC"), 13, height);
         nativeform::suppress_erase(hwnd_);
+        hwnd_
+    }
+}
+
+/// Owner-drawn static that also receives mouse hover for tooltips (`SS_NOTIFY`)
+/// while forwarding left-button presses to the root window as a caption drag.
+pub(crate) fn owner_static_tip(spec: &ControlSpec, height: i32) -> HWND {
+    // SS_OWNERDRAW (13) | SS_NOTIFY (0x0100).
+    unsafe {
+        let hwnd_ = create_control(spec, w!("STATIC"), 13 | 0x0100, height);
+        nativeform::suppress_erase(hwnd_);
+        nativeform::drag_forward_static(hwnd_);
         hwnd_
     }
 }
