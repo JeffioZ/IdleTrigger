@@ -1,7 +1,58 @@
 //! Rule editing that isolates malformed entries and retains untouched TOML.
-use crate::automation::{self as auto, Rule, RuleIssue};
+use crate::automation::{self as auto, ProcessTarget, Rule, RuleIssue};
 use crate::toml_rules::{self, Entry, Output};
-use toml_edit::{DocumentMut, Item, Table};
+use toml_edit::{ArrayOfTables, DocumentMut, Item, Table};
+
+fn decode_process(table: &Table) -> Result<ProcessTarget, String> {
+    Ok(ProcessTarget {
+        kind: toml_rules::req_str(table, "match")?,
+        executable: toml_rules::req_str(table, "executable")?,
+        path: toml_rules::opt_str(table, "path")?,
+    })
+}
+
+fn decode_processes(table: &Table) -> Result<Vec<ProcessTarget>, String> {
+    match table.get("processes") {
+        None => Ok(Vec::new()),
+        Some(Item::ArrayOfTables(tables)) => tables.iter().map(decode_process).collect(),
+        Some(item) => {
+            let array = item
+                .as_array()
+                .ok_or_else(|| "invalid type for `processes`: expected array".to_string())?;
+            array
+                .iter()
+                .map(|value| {
+                    let inline = value.as_inline_table().ok_or_else(|| {
+                        "invalid element in `processes`: expected table".to_string()
+                    })?;
+                    decode_process(&inline.clone().into_table())
+                })
+                .collect()
+        }
+    }
+}
+
+fn decode_rule(table: &Table) -> Result<Rule, String> {
+    Ok(Rule {
+        id: toml_rules::req_str(table, "id")?,
+        name: toml_rules::req_str(table, "name")?,
+        enabled: toml_rules::req_bool(table, "enabled")?,
+        action: toml_rules::req_str(table, "action")?,
+        trigger: toml_rules::req_str(table, "trigger")?,
+        time: toml_rules::opt_str(table, "time")?,
+        end_time: toml_rules::opt_str(table, "end_time")?,
+        date: toml_rules::opt_str(table, "date")?,
+        days: toml_rules::opt_str_vec(table, "days")?,
+        process_logic: toml_rules::opt_str(table, "process_logic")?,
+        processes: decode_processes(table)?,
+        keep_screen_on: toml_rules::opt_bool(table, "keep_screen_on", false)?,
+        idle_minutes: toml_rules::opt_i32(table, "idle_minutes")?,
+        warning_seconds: toml_rules::opt_i32(table, "warning_seconds")?,
+        blocked_policy: toml_rules::opt_str(table, "blocked_policy")?,
+        max_wait_minutes: toml_rules::opt_i32(table, "max_wait_minutes")?,
+        battery_level: toml_rules::opt_i32(table, "battery_level")?,
+    })
+}
 
 fn decode(tables: &[Entry]) -> (Vec<Rule>, Vec<RuleIssue>) {
     let mut parse_errors = Vec::new();
@@ -13,12 +64,10 @@ fn decode(tables: &[Entry]) -> (Vec<Rule>, Vec<RuleIssue>) {
                 parse_errors.push((index, "entry must be a table".into()));
                 return Rule::default();
             };
-            let mut document = DocumentMut::new();
-            *document.as_table_mut() = table.clone();
-            match toml_edit::de::from_document(document) {
+            match decode_rule(table) {
                 Ok(rule) => rule,
                 Err(error) => {
-                    parse_errors.push((index, error.to_string()));
+                    parse_errors.push((index, error));
                     Rule {
                         id: table.get("id").and_then(Item::as_str).unwrap_or("").into(),
                         name: table
@@ -50,9 +99,35 @@ pub fn read(document: &DocumentMut) -> Result<(Vec<Rule>, Vec<RuleIssue>), Strin
 }
 
 fn encoded(rule: &Rule) -> Result<Table, String> {
-    toml_edit::ser::to_document(rule)
-        .map(DocumentMut::into_table)
-        .map_err(|error| format!("rule serialization failed: {error}"))
+    let mut table = Table::new();
+    table.insert("id", toml_edit::value(rule.id.as_str()));
+    table.insert("name", toml_edit::value(rule.name.as_str()));
+    table.insert("enabled", toml_edit::value(rule.enabled));
+    table.insert("action", toml_edit::value(rule.action.as_str()));
+    table.insert("trigger", toml_edit::value(rule.trigger.as_str()));
+    toml_rules::insert_non_empty_str(&mut table, "time", &rule.time);
+    toml_rules::insert_non_empty_str(&mut table, "end_time", &rule.end_time);
+    toml_rules::insert_non_empty_str(&mut table, "date", &rule.date);
+    toml_rules::insert_non_empty_str_vec(&mut table, "days", &rule.days);
+    toml_rules::insert_non_empty_str(&mut table, "process_logic", &rule.process_logic);
+    if !rule.processes.is_empty() {
+        let mut processes = ArrayOfTables::new();
+        for process in &rule.processes {
+            let mut proc_table = Table::new();
+            proc_table.insert("match", toml_edit::value(process.kind.as_str()));
+            proc_table.insert("executable", toml_edit::value(process.executable.as_str()));
+            toml_rules::insert_non_empty_str(&mut proc_table, "path", &process.path);
+            processes.push(proc_table);
+        }
+        table.insert("processes", Item::ArrayOfTables(processes));
+    }
+    toml_rules::insert_true(&mut table, "keep_screen_on", rule.keep_screen_on);
+    toml_rules::insert_non_zero_i32(&mut table, "idle_minutes", rule.idle_minutes);
+    toml_rules::insert_non_zero_i32(&mut table, "warning_seconds", rule.warning_seconds);
+    toml_rules::insert_non_empty_str(&mut table, "blocked_policy", &rule.blocked_policy);
+    toml_rules::insert_non_zero_i32(&mut table, "max_wait_minutes", rule.max_wait_minutes);
+    toml_rules::insert_non_zero_i32(&mut table, "battery_level", rule.battery_level);
+    Ok(table)
 }
 
 /// Refuse stale edits, retain invalid untouched entries, and patch only the
@@ -198,7 +273,7 @@ unknown = 123 # keep this
     #[test]
     fn full_field_rule_roundtrips_through_serialization() {
         // Every field set non-default: adding a Rule field must extend this
-        // rule (compilation fails otherwise) so the serde roundtrip stays
+        // rule (compilation fails otherwise) so the TOML roundtrip stays
         // proven for the whole model.
         let rule = Rule {
             id: "full".into(),
@@ -238,5 +313,36 @@ unknown = 123 # keep this
         assert_eq!(read(&doc).unwrap().0, expected);
         let saved: DocumentMut = doc.to_string().parse().unwrap();
         assert_eq!(read(&saved).unwrap().0, expected);
+    }
+
+    #[test]
+    fn inline_processes_roundtrip_and_typed_errors_are_isolated() {
+        let mut doc: DocumentMut = r#"automation_rules = [
+  { id = "inline-proc", name = "inline", enabled = true, action = "stay_awake", trigger = "process_running", process_logic = "any", processes = [{ match = "name", executable = "app.exe" }] },
+  { id = "bad-int", name = "bad", enabled = true, action = "enable_idle", trigger = "process_running", idle_minutes = "not-a-number" },
+]
+"#
+        .parse()
+        .unwrap();
+        let (base, issues) = read(&doc).unwrap();
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(issues[0].message.contains("idle_minutes"));
+        assert!(base[0].enabled);
+        assert_eq!(base[0].processes.len(), 1);
+        assert!(!base[1].enabled);
+
+        let mut next = base.clone();
+        next[0].name = "inline-edited".into();
+        next[0].processes.push(auto::ProcessTarget {
+            kind: "path".into(),
+            executable: "tool.exe".into(),
+            path: "C:\\tools\\tool.exe".into(),
+        });
+        update(&mut doc, &base, &next).unwrap();
+
+        let saved: DocumentMut = doc.to_string().parse().unwrap();
+        let (reloaded, reloaded_issues) = read(&saved).unwrap();
+        assert_eq!(reloaded_issues.len(), 1, "{reloaded_issues:?}");
+        assert_eq!(reloaded, next);
     }
 }

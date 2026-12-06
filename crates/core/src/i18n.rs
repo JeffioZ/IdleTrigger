@@ -3,6 +3,8 @@
 //! Compiles `en.json` and `zh-CN.json`. Missing keys fall back to the key name;
 //! the caller passes a resolved language.
 
+use std::sync::OnceLock;
+
 #[cfg(test)]
 use std::collections::HashMap;
 
@@ -11,8 +13,13 @@ const EN: &str = include_str!("../locales/en.json");
 #[cfg(test)]
 const ZH_CN: &str = include_str!("../locales/zh-CN.json");
 
-const TEXT: &str = include_str!(concat!(env!("OUT_DIR"), "/locales.txt"));
+const LOCALES_LZ4: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/locales.lz4"));
 include!(concat!(env!("OUT_DIR"), "/locales.rs"));
+
+fn text() -> &'static str {
+    static TEXT: OnceLock<String> = OnceLock::new();
+    TEXT.get_or_init(|| crate::lz4::decompress_utf8(LOCALES_LZ4, LOCALES_LEN))
+}
 
 pub struct I18n {
     language: usize,
@@ -28,11 +35,12 @@ impl I18n {
 
     /// Looks up a key; missing keys return the key itself.
     pub fn t<'a>(&'a self, key: &'a str) -> &'a str {
+        let text = text();
         ENTRIES
-            .binary_search_by(|entry| TEXT[entry[0] as usize..entry[1] as usize].cmp(key))
+            .binary_search_by(|entry| text[entry[0] as usize..entry[1] as usize].cmp(key))
             .map(|index| {
                 let entry = ENTRIES[index];
-                &TEXT[entry[self.language] as usize..entry[self.language + 1] as usize]
+                &text[entry[self.language] as usize..entry[self.language + 1] as usize]
             })
             .unwrap_or(key)
     }

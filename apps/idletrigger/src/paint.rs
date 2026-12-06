@@ -48,17 +48,7 @@ pub enum DrawResult {
 
 // ---- GDI+ lifecycle --------------------------------------------------------
 
-struct Session {
-    /// Retained for GdiplusShutdown symmetry; the process runs to exit.
-    #[allow(dead_code)]
-    token: usize,
-    #[allow(dead_code)]
-    hook_token: usize,
-    #[allow(dead_code)]
-    unhook: isize,
-}
-
-static SESSION: OnceLock<Option<Session>> = OnceLock::new();
+static SESSION: OnceLock<bool> = OnceLock::new();
 static DRAW_LOCK: Mutex<()> = Mutex::new(());
 
 type HookProc = unsafe extern "system" fn(*mut usize) -> i32;
@@ -67,36 +57,30 @@ type HookProc = unsafe extern "system" fn(*mut usize) -> i32;
 /// hidden background window (Go startup path). Returns false when GDI+ is
 /// unavailable; callers then fall back to plain GDI shapes.
 pub fn ensure_started() -> bool {
-    SESSION
-        .get_or_init(|| unsafe {
-            let input = GdiplusStartupInput {
-                GdiplusVersion: 1,
-                DebugEventCallback: 0,
-                SuppressBackgroundThread: BOOL::from(true),
-                SuppressExternalCodecs: BOOL::from(false),
-            };
-            let mut token = 0usize;
-            let mut output = GdiplusStartupOutput::default();
-            if GdiplusStartup(&mut token, &input, &mut output).0 != 0 || token == 0 {
-                return None;
-            }
-            if output.NotificationHook == 0 {
-                GdiplusShutdown(token);
-                return None;
-            }
-            let hook: HookProc = std::mem::transmute(output.NotificationHook);
-            let mut hook_token = 0usize;
-            if hook(&mut hook_token) != 0 {
-                GdiplusShutdown(token);
-                return None;
-            }
-            Some(Session {
-                token,
-                hook_token,
-                unhook: output.NotificationUnhook,
-            })
-        })
-        .is_some()
+    *SESSION.get_or_init(|| unsafe {
+        let input = GdiplusStartupInput {
+            GdiplusVersion: 1,
+            DebugEventCallback: 0,
+            SuppressBackgroundThread: BOOL::from(true),
+            SuppressExternalCodecs: BOOL::from(false),
+        };
+        let mut token = 0usize;
+        let mut output = GdiplusStartupOutput::default();
+        if GdiplusStartup(&mut token, &input, &mut output).0 != 0 || token == 0 {
+            return false;
+        }
+        if output.NotificationHook == 0 {
+            GdiplusShutdown(token);
+            return false;
+        }
+        let hook: HookProc = std::mem::transmute(output.NotificationHook);
+        let mut hook_token = 0usize;
+        if hook(&mut hook_token) != 0 {
+            GdiplusShutdown(token);
+            return false;
+        }
+        true
+    })
 }
 
 fn argb(color: u32) -> u32 {

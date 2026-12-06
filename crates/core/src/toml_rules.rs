@@ -1,6 +1,98 @@
 //! Shared, model-independent preservation of TOML rule tables.
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value};
 
+pub(crate) fn req_str(table: &Table, key: &str) -> Result<String, String> {
+    match table.get(key) {
+        None => Err(format!("missing field `{key}`")),
+        Some(item) => item
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| format!("invalid type for `{key}`: expected string")),
+    }
+}
+
+pub(crate) fn opt_str(table: &Table, key: &str) -> Result<String, String> {
+    match table.get(key) {
+        None => Ok(String::new()),
+        Some(item) => item
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| format!("invalid type for `{key}`: expected string")),
+    }
+}
+
+pub(crate) fn req_bool(table: &Table, key: &str) -> Result<bool, String> {
+    match table.get(key) {
+        None => Err(format!("missing field `{key}`")),
+        Some(item) => item
+            .as_bool()
+            .ok_or_else(|| format!("invalid type for `{key}`: expected boolean")),
+    }
+}
+
+pub(crate) fn opt_bool(table: &Table, key: &str, default: bool) -> Result<bool, String> {
+    match table.get(key) {
+        None => Ok(default),
+        Some(item) => item
+            .as_bool()
+            .ok_or_else(|| format!("invalid type for `{key}`: expected boolean")),
+    }
+}
+
+pub(crate) fn opt_i32(table: &Table, key: &str) -> Result<i32, String> {
+    match table.get(key) {
+        None => Ok(0),
+        Some(item) => {
+            let value = item
+                .as_integer()
+                .ok_or_else(|| format!("invalid type for `{key}`: expected integer"))?;
+            i32::try_from(value).map_err(|_| format!("integer out of range for `{key}`"))
+        }
+    }
+}
+
+pub(crate) fn opt_str_vec(table: &Table, key: &str) -> Result<Vec<String>, String> {
+    let Some(item) = table.get(key) else {
+        return Ok(Vec::new());
+    };
+    let array = item
+        .as_array()
+        .ok_or_else(|| format!("invalid type for `{key}`: expected array"))?;
+    let mut out = Vec::with_capacity(array.len());
+    for element in array.iter() {
+        let text = element
+            .as_str()
+            .ok_or_else(|| format!("invalid element in `{key}`: expected string"))?;
+        out.push(text.to_string());
+    }
+    Ok(out)
+}
+
+pub(crate) fn insert_non_empty_str(table: &mut Table, key: &str, value: &str) {
+    if !value.is_empty() {
+        table.insert(key, toml_edit::value(value));
+    }
+}
+
+pub(crate) fn insert_non_empty_str_vec(table: &mut Table, key: &str, values: &[String]) {
+    if !values.is_empty() {
+        let array = Array::from_iter(values.iter().map(String::as_str));
+        table.insert(key, toml_edit::value(array));
+    }
+}
+
+pub(crate) fn insert_true(table: &mut Table, key: &str, value: bool) {
+    if value {
+        table.insert(key, toml_edit::value(true));
+    }
+}
+
+pub(crate) fn insert_non_zero_i32(table: &mut Table, key: &str, value: i32) {
+    if value != 0 {
+        table.insert(key, toml_edit::value(i64::from(value)));
+    }
+}
+
 pub(crate) struct Entry {
     pub table: Option<Table>,
     pub inline: Option<Value>,

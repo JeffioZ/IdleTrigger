@@ -35,12 +35,12 @@ pub enum SelectionMode {
     Together,
 }
 
-pub const QUOTE_AUTO: &str = "auto";
-pub const QUOTE_ALWAYS: &str = "always";
-pub const QUOTE_NONE: &str = "none";
+pub(crate) const QUOTE_AUTO: &str = "auto";
+pub(crate) const QUOTE_ALWAYS: &str = "always";
+pub(crate) const QUOTE_NONE: &str = "none";
 
-pub const SEPARATOR_NEWLINE: &str = "newline";
-pub const SEPARATOR_SPACE: &str = "space";
+pub(crate) const SEPARATOR_NEWLINE: &str = "newline";
+pub(crate) const SEPARATOR_SPACE: &str = "space";
 
 pub const COPY_FORMAT_FULL: &str = "full";
 pub const COPY_FORMAT_NAME: &str = "name";
@@ -276,7 +276,7 @@ pub fn substitute_args(args: &str, path: &str) -> String {
 
 /// Expand a complete selection once, without interpreting tokens in paths.
 /// `%*` must occupy a whole argument; optional surrounding quotes are accepted.
-pub fn selection_args(args: &str, paths: &[String]) -> Option<String> {
+fn selection_args(args: &str, paths: &[String]) -> Option<String> {
     let first = paths.first()?;
     let all = paths
         .iter()
@@ -463,6 +463,36 @@ pub fn prepare_rules(rules: Vec<CtxRule>) -> (Vec<CtxRule>, Vec<CtxIssue>) {
 
 // ---- Document layer ------------------------------------------------------
 
+fn decode_selection_mode(table: &Table) -> Result<SelectionMode, String> {
+    match table.get("selection_mode") {
+        None => Ok(SelectionMode::default()),
+        Some(item) => match item.as_str() {
+            Some("single") => Ok(SelectionMode::Single),
+            Some("each") => Ok(SelectionMode::Each),
+            Some("together") => Ok(SelectionMode::Together),
+            Some(other) => Err(format!("invalid `selection_mode`: {other}")),
+            None => Err("invalid type for `selection_mode`: expected string".into()),
+        },
+    }
+}
+
+fn decode_rule(table: &Table) -> Result<CtxRule, String> {
+    Ok(CtxRule {
+        id: toml_rules::req_str(table, "id")?,
+        title: toml_rules::req_str(table, "title")?,
+        enabled: toml_rules::opt_bool(table, "enabled", true)?,
+        scope: toml_rules::opt_str(table, "scope")?,
+        patterns: toml_rules::opt_str_vec(table, "patterns")?,
+        command: toml_rules::req_str(table, "command")?,
+        args: toml_rules::opt_str(table, "args")?,
+        icon: toml_rules::opt_str(table, "icon")?,
+        hidden_console: toml_rules::opt_bool(table, "hidden_console", false)?,
+        separator: toml_rules::opt_bool(table, "separator", false)?,
+        working_dir: toml_rules::opt_str(table, "working_dir")?,
+        selection_mode: decode_selection_mode(table)?,
+    })
+}
+
 fn decode(tables: &[Entry]) -> (Vec<CtxRule>, Vec<CtxIssue>) {
     let mut parse_errors = Vec::new();
     let raw: Vec<CtxRule> = tables
@@ -473,12 +503,10 @@ fn decode(tables: &[Entry]) -> (Vec<CtxRule>, Vec<CtxIssue>) {
                 parse_errors.push((index, "entry must be a table".into()));
                 return CtxRule::default();
             };
-            let mut document = DocumentMut::new();
-            *document.as_table_mut() = table.clone();
-            match toml_edit::de::from_document(document) {
+            match decode_rule(table) {
                 Ok(rule) => rule,
                 Err(error) => {
-                    parse_errors.push((index, error.to_string()));
+                    parse_errors.push((index, error));
                     CtxRule {
                         id: table.get("id").and_then(Item::as_str).unwrap_or("").into(),
                         title: table
@@ -523,9 +551,25 @@ pub fn read_rules(document: &DocumentMut) -> Result<(Vec<CtxRule>, Vec<CtxIssue>
 }
 
 fn encoded(rule: &CtxRule) -> Result<Table, String> {
-    toml_edit::ser::to_document(rule)
-        .map(DocumentMut::into_table)
-        .map_err(|error| format!("rule serialization failed: {error}"))
+    let mut table = Table::new();
+    table.insert("id", toml_edit::value(rule.id.as_str()));
+    table.insert("title", toml_edit::value(rule.title.as_str()));
+    table.insert("enabled", toml_edit::value(rule.enabled));
+    toml_rules::insert_non_empty_str(&mut table, "scope", &rule.scope);
+    toml_rules::insert_non_empty_str_vec(&mut table, "patterns", &rule.patterns);
+    table.insert("command", toml_edit::value(rule.command.as_str()));
+    toml_rules::insert_non_empty_str(&mut table, "args", &rule.args);
+    toml_rules::insert_non_empty_str(&mut table, "icon", &rule.icon);
+    toml_rules::insert_true(&mut table, "hidden_console", rule.hidden_console);
+    toml_rules::insert_true(&mut table, "separator", rule.separator);
+    toml_rules::insert_non_empty_str(&mut table, "working_dir", &rule.working_dir);
+    let mode = match rule.selection_mode {
+        SelectionMode::Single => "single",
+        SelectionMode::Each => "each",
+        SelectionMode::Together => "together",
+    };
+    table.insert("selection_mode", toml_edit::value(mode));
+    Ok(table)
 }
 
 /// Refuses stale edits and patches only user-changed fields, mirroring

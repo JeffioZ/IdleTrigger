@@ -39,9 +39,6 @@ pub enum Text {
 pub enum FontRole {
     Body,
     Section,
-    /// Page header titles — constructed once the header pages migrate.
-    #[allow(dead_code)]
-    PageTitle,
 }
 
 impl FontRole {
@@ -49,7 +46,6 @@ impl FontRole {
         match self {
             FontRole::Body => fonts::body(),
             FontRole::Section => fonts::section(),
-            FontRole::PageTitle => fonts::page_title(),
         }
     }
 }
@@ -322,7 +318,7 @@ pub unsafe fn apply(parent: HWND, specs: &[ControlSpec]) {
             }
             match &spec.kind {
                 ControlKind::Label { .. } => {
-                    if matches!(spec.font, FontRole::Section | FontRole::PageTitle) {
+                    if matches!(spec.font, FontRole::Section) {
                         let _ = SendMessageW(
                             existing,
                             WM_SETFONT,

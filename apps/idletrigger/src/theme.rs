@@ -39,17 +39,8 @@ pub struct Palette {
     pub link_pressed: u32,
     pub focus: u32,
     pub danger_bg: u32,
-    // Filled-button danger chrome: kept for the Go palette parity (and the
-    // contrast palette tests) even though the exit affordance is a
-    // danger-ink link on the footer card now.
-    #[allow(dead_code)]
-    pub danger_hover: u32,
     pub danger_pressed: u32,
     pub danger_border: u32,
-    #[allow(dead_code)]
-    pub danger_hover_border: u32,
-    #[allow(dead_code)]
-    pub danger_pressed_border: u32,
     pub danger_text: u32,
     pub danger_surface_text: u32,
     pub danger_focus: u32,
@@ -89,17 +80,14 @@ const LIGHT_PALETTE: Palette = Palette {
     link: 0x00B57600,
     link_hover: 0x00A36A00,
     link_pressed: 0x00855500,
-    focus: 0x00865A00,                 // RGB(0,90,134)
-    danger_bg: 0x003934AE,             // RGB(174,52,57)
-    danger_hover: 0x004446C8,          // RGB(200,68,68)
-    danger_pressed: 0x002D2784,        // RGB(132,39,45)
-    danger_border: 0x005E60D8,         // RGB(216,96,94) >=3:1 on window/surface/hover
-    danger_hover_border: 0x00AFB4FF,   // RGB(255,180,175)
-    danger_pressed_border: 0x006A69D5, // RGB(213,105,106)
-    danger_text: 0x00FBFAFF,           // RGB(255,250,251)
-    danger_surface_text: 0x002F279A,   // RGB(154,39,47)
-    danger_focus: 0x00E3E5FF,          // RGB(255,229,227)
-    tooltip_bg: 0x00FFFDFB,            // RGB(251,253,255)
+    focus: 0x00865A00,               // RGB(0,90,134)
+    danger_bg: 0x003934AE,           // RGB(174,52,57)
+    danger_pressed: 0x002D2784,      // RGB(132,39,45)
+    danger_border: 0x005E60D8,       // RGB(216,96,94) >=3:1 on window/surface/hover
+    danger_text: 0x00FBFAFF,         // RGB(255,250,251)
+    danger_surface_text: 0x002F279A, // RGB(154,39,47)
+    danger_focus: 0x00E3E5FF,        // RGB(255,229,227)
+    tooltip_bg: 0x00FFFDFB,          // RGB(251,253,255)
     tooltip_text: 0x00241E19,
     switch_track: 0x006A625A,          // RGB(90,98,106)
     switch_track_hover: 0x00A58C6E,    // RGB(110,140,165) - gray tinted toward accent
@@ -130,11 +118,8 @@ const DARK_PALETTE: Palette = Palette {
     link_pressed: 0x00DDA736, // RGB(54,167,221)
     focus: 0x00EDCD51, // RGB(81,205,237)
     danger_bg: 0x00423FB8, // RGB(184,63,66)
-    danger_hover: 0x004446C8, // RGB(200,68,68)
     danger_pressed: 0x00373293, // RGB(147,50,55)
     danger_border: 0x008082E7, // RGB(231,130,128)
-    danger_hover_border: 0x00A6AAF1, // RGB(241,170,166)
-    danger_pressed_border: 0x006A69D5, // RGB(213,105,106)
     danger_text: 0x00FBFAFF, // RGB(255,250,251)
     danger_surface_text: 0x009796F2, // RGB(242,150,151)
     danger_focus: 0x00E3E5FF, // RGB(255,229,227)
@@ -707,7 +692,7 @@ mod visual_tests {
             assert!(contrast(p.danger_surface_text, p.surface) >= 4.5);
             assert!(contrast(p.danger_text, p.danger_bg) >= 4.5);
             assert!(contrast(p.danger_text, p.danger_pressed) >= 4.5);
-            for background in [p.danger_hover, p.danger_pressed] {
+            for background in [p.danger_bg, p.danger_pressed] {
                 assert!(contrast(p.danger_focus, background) >= 3.0);
             }
             // The quiet-danger resting outline is the component's

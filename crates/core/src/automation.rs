@@ -17,7 +17,7 @@ pub const MIN_WARNING_SECONDS: i32 = 10;
 /// the config sanitizer, the automation validator, and the UI validators so
 /// the three cannot drift apart.
 pub const MAX_IDLE_MINUTES: i32 = 7 * 24 * 60;
-pub const MAX_RULES: usize = 64;
+const MAX_RULES: usize = 64;
 pub const MAX_PROCESSES_PER_RULE: usize = 64;
 
 pub const ACTION_STAY_AWAKE: &str = "stay_awake";
@@ -111,12 +111,10 @@ pub fn aggregate_state<'a>(rules: impl IntoIterator<Item = &'a Rule>) -> Effecti
 }
 
 /// Identifies an application, never one ephemeral PID.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ProcessTarget {
-    #[serde(rename = "match")]
     pub kind: String,
     pub executable: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub path: String,
 }
 
@@ -131,57 +129,25 @@ impl ProcessTarget {
 }
 
 /// One built-in automatic task.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Rule {
     pub id: String,
     pub name: String,
     pub enabled: bool,
     pub action: String,
     pub trigger: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub time: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub end_time: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub date: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub days: Vec<String>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub process_logic: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub processes: Vec<ProcessTarget>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_screen_on: bool,
-    #[serde(default, skip_serializing_if = "is_zero")]
     pub idle_minutes: i32,
-    #[serde(default, skip_serializing_if = "is_zero")]
     pub warning_seconds: i32,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub blocked_policy: String,
-    #[serde(default, skip_serializing_if = "is_zero")]
     pub max_wait_minutes: i32,
-    #[serde(default, skip_serializing_if = "is_zero")]
     pub battery_level: i32,
-}
-
-fn is_zero(v: &i32) -> bool {
-    *v == 0
-}
-
-/// TOML documents require a named root; a bare rule sequence is unsupported.
-pub fn replace_rules(
-    document: &mut toml_edit::DocumentMut,
-    rules: &[Rule],
-) -> Result<(), toml_edit::ser::Error> {
-    #[derive(Serialize)]
-    struct RulesDocument<'a> {
-        automation_rules: &'a [Rule],
-    }
-    let mut encoded = toml_edit::ser::to_document(&RulesDocument {
-        automation_rules: rules,
-    })?;
-    document["automation_rules"] = encoded.remove("automation_rules").unwrap_or_default();
-    Ok(())
 }
 
 /// Why one configured rule is unsafe to run.
@@ -203,7 +169,7 @@ pub fn is_event_action(action: &str) -> bool {
     valid_action(action) && !is_state_action(action)
 }
 
-pub fn valid_action(action: &str) -> bool {
+fn valid_action(action: &str) -> bool {
     matches!(
         action,
         ACTION_STAY_AWAKE
@@ -220,7 +186,7 @@ pub fn valid_action(action: &str) -> bool {
     )
 }
 
-pub fn valid_trigger(trigger: &str) -> bool {
+fn valid_trigger(trigger: &str) -> bool {
     matches!(
         trigger,
         TRIGGER_PROCESS_RUNNING
@@ -237,7 +203,7 @@ pub fn valid_trigger(trigger: &str) -> bool {
     )
 }
 
-pub fn normalize_rules(rules: Vec<Rule>) -> Vec<Rule> {
+fn normalize_rules(rules: Vec<Rule>) -> Vec<Rule> {
     if rules.is_empty() {
         return Vec::new();
     }
@@ -289,7 +255,7 @@ pub fn normalize_rules(rules: Vec<Rule>) -> Vec<Rule> {
     out
 }
 
-pub const ALL_DAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const ALL_DAYS: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 pub fn normalize_days(days: &[String]) -> Vec<String> {
     let order = |day: &str| ALL_DAYS.iter().position(|d| *d == day);
@@ -435,7 +401,7 @@ pub fn prepare_rules(rules: &[Rule]) -> (Vec<Rule>, Vec<RuleIssue>) {
 }
 
 /// Runtime list with only invalid entries disabled, preserving valid ones.
-pub fn runtime_rules(rules: Vec<Rule>, issues: &[RuleIssue]) -> Vec<Rule> {
+pub(crate) fn runtime_rules(rules: Vec<Rule>, issues: &[RuleIssue]) -> Vec<Rule> {
     let mut out = rules;
     for issue in issues {
         if let Some(rule) = out.get_mut(issue.index) {
@@ -815,32 +781,6 @@ mod tests {
         // Disabled rules contribute neither state nor attribution.
         a.enabled = false;
         assert!(aggregate_state([&a]).stay_awake_sources.is_empty());
-    }
-
-    #[test]
-    fn rules_document_roundtrip_and_clear_preserves_other_keys() {
-        #[derive(Deserialize)]
-        struct Stored {
-            automation_rules: Vec<Rule>,
-        }
-        let mut doc: toml_edit::DocumentMut = "# user note\ncustom = 42\n".parse().unwrap();
-        let mut first = rule("a", ACTION_SLEEP, TRIGGER_DAILY);
-        first.name = "中文 name".into();
-        first.time = "08:30".into();
-        first.processes.push(ProcessTarget {
-            kind: MATCH_PATH.into(),
-            executable: "app.exe".into(),
-            path: "C:\\Apps\\app.exe".into(),
-        });
-        let second = rule("b", ACTION_LOCK, TRIGGER_WEEKLY);
-        for rules in [vec![first.clone()], vec![first, second], vec![]] {
-            replace_rules(&mut doc, &rules).unwrap();
-            let text = doc.to_string();
-            let stored: Stored = toml_edit::de::from_str(&text).unwrap();
-            assert_eq!(stored.automation_rules, rules);
-            assert!(text.contains("# user note"));
-            assert_eq!(doc["custom"].as_integer(), Some(42));
-        }
     }
 
     #[test]

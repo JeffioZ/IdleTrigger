@@ -6,7 +6,11 @@
 
 use std::path::Path;
 
-/// The annotated template, identical to `IdleTrigger.example.toml`.
+/// The annotated template, identical to `IdleTrigger.example.toml`, LZ4-compressed at build time.
+const TEMPLATE_LZ4: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/template.lz4"));
+include!(concat!(env!("OUT_DIR"), "/template.rs"));
+
+#[cfg(test)]
 const TEMPLATE: &str = include_str!("../../../IdleTrigger.example.toml");
 
 #[derive(Debug, Clone, PartialEq)]
@@ -127,7 +131,7 @@ impl Default for Config {
 
 impl Config {
     /// Clamp helper used after loading user values.
-    pub fn sanitized(mut self) -> Self {
+    fn sanitized(mut self) -> Self {
         if !matches!(self.language.as_str(), "auto" | "en" | "zh-CN") {
             self.language = "auto".into();
         }
@@ -257,7 +261,7 @@ pub fn load(path: &Path) -> Loaded {
 }
 
 fn template_document() -> toml_edit::DocumentMut {
-    TEMPLATE
+    crate::lz4::decompress_utf8(TEMPLATE_LZ4, TEMPLATE_LEN)
         .parse::<toml_edit::DocumentMut>()
         .expect("embedded template must parse")
 }

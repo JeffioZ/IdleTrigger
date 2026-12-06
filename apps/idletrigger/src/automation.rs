@@ -1297,13 +1297,23 @@ mod runtime_tests {
         *crate::runtime::lock(&SAVE_ERRORS) = old_errors;
     }
 
+    fn test_rule(toml_body: &str) -> auto::Rule {
+        let wrapped = format!(
+            "[[automation_rules]]\n{}",
+            toml_body.replace("[[processes]]", "[[automation_rules.processes]]")
+        );
+        let doc: toml_edit::DocumentMut = wrapped.parse().unwrap();
+        let (mut rules, _) = idletrigger_core::rule_document::read(&doc).unwrap();
+        rules.remove(0)
+    }
+
     #[test]
     fn scheduled_process_conditions_wait_and_expire_without_dispatch() {
         let _test = crate::runtime::lock(&crate::CONFIG_TEST_LOCK);
         let previous_config = crate::runtime::lock(&crate::CONFIG)
             .replace(idletrigger_core::config::Config::default());
         crate::cfg_edit(|c| c.automation_enabled = true);
-        let rule: auto::Rule = toml_edit::de::from_str(
+        let rule = test_rule(
             r#"
 id = "condition-test"
 name = "condition test"
@@ -1318,8 +1328,7 @@ max_wait_minutes = 5
 match = "name"
 executable = "missing.exe"
 "#,
-        )
-        .unwrap();
+        );
         *crate::runtime::lock(&RULES) = vec![rule.clone()];
         let now = || LocalNow {
             date: "2026-09-13".into(),
@@ -1432,7 +1441,7 @@ executable = "missing.exe"
 
     #[test]
     fn process_baselines_grace_and_rule_changes_use_known_observations() {
-        let mut rule: auto::Rule = toml_edit::de::from_str(
+        let mut rule = test_rule(
             r#"
 id = "edge"
 name = "edge"
@@ -1443,8 +1452,7 @@ trigger = "process_started"
 match = "name"
 executable = "app.exe"
 "#,
-        )
-        .unwrap();
+        );
         let mut tracker = ProcessTracker::default();
         let instant = std::time::Instant::now();
         let rules = |r: &auto::Rule| vec![r.clone()];
@@ -1555,7 +1563,7 @@ executable = "app.exe"
 
     #[test]
     fn overnight_window_uses_start_day_and_schedule_grace_is_exclusive() {
-        let rule: auto::Rule = toml_edit::de::from_str(
+        let rule = test_rule(
             r#"
 id = "night"
 name = "night"
@@ -1566,8 +1574,7 @@ time = "23:00"
 end_time = "02:00"
 days = ["sat"]
 "#,
-        )
-        .unwrap();
+        );
         let at = |weekday, minutes| LocalNow {
             date: "2026-09-13".into(),
             weekday,
@@ -1590,7 +1597,7 @@ days = ["sat"]
 
     #[test]
     fn malformed_times_never_due_and_never_match_a_window() {
-        let rule: auto::Rule = toml_edit::de::from_str(
+        let rule = test_rule(
             r#"
 id = "broken"
 name = "broken"
@@ -1601,8 +1608,7 @@ time = "ab:cd"
 end_time = "99:99"
 days = []
 "#,
-        )
-        .unwrap();
+        );
         let at = |weekday: usize, minutes: i32| LocalNow {
             date: "2026-09-19".into(),
             minutes,
@@ -1621,7 +1627,7 @@ days = []
         let previous_config = crate::runtime::lock(&crate::CONFIG)
             .replace(idletrigger_core::config::Config::default());
         crate::cfg_edit(|c| c.automation_enabled = true);
-        let rule: auto::Rule = toml_edit::de::from_str(
+        let rule = test_rule(
             r#"
 id = "fresh"
 name = "fresh"
@@ -1636,8 +1642,7 @@ max_wait_minutes = 5
 match = "name"
 executable = "missing.exe"
 "#,
-        )
-        .unwrap();
+        );
         *crate::runtime::lock(&RULES) = vec![rule.clone()];
         let now = || LocalNow {
             date: "2026-09-13".into(),
