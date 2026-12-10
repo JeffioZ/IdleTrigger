@@ -20,7 +20,7 @@ Only two features ever touch the network, and both contact public services direc
 
 Those services see what any HTTPS request from your PC reveals — your IP address and standard request headers. IdleTrigger sends nothing else: no identifiers, no diagnostics, no content from your files.
 
-上述服务只能看到普通 HTTPS 请求自带的基本信息，即你的 IP 地址和标准请求头。除此之外，IdleTrigger 不发送任何内容，包括标识符、诊断数据和文件内容。
+上述服务只能看到普通 HTTPS 请求自带的基本信息，即你的 IP 地址和标准请求头。除此之外，IdleTrigger 不会发送任何标识符、诊断数据或文件内容。
 
 ## Local data and system changes / 本地数据与系统改动
 

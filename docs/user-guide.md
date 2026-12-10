@@ -33,12 +33,12 @@
 
 - **Stay Awake** prevents automatic system sleep. **Keep screen on** is a separate toggle.
   - Battery restrictions pause the effective state without changing your saved switch.
-  - Optional **Pause when locked** suspends Stay Awake while the workstation is locked and resumes it on unlock. Active battery or lock policies appear in the Stay Awake tooltip.
+  - Optional **Pause while the screen is locked** suspends Stay Awake during screen lock and resumes it on unlock. Active battery or lock policies appear in the Stay Awake tooltip.
 - **Timed Stay Awake** chips arm a temporary overlay for **30 minutes**, **1 hour**, or **2 hours** without touching your saved switch.
   - It expires automatically, clears on restart, and ends early when you click the armed chip again, click the cancel link on the status line, or turn Stay Awake off.
   - The panel status line and tray tooltip show what is keeping the PC awake (a task rule, or the remaining timed duration).
 - **Idle Monitoring** tracks real Windows keyboard and mouse inactivity and starts a fresh countdown when enabled.
-  - Any input, cancellation, or action change invalidates an active warning. Warnings run for at least 10 seconds and can always be canceled.
+  - Any input, cancellation, or action change cancels an active countdown. Countdowns run for at least 10 seconds and can always be canceled.
   - **Enhanced idle detection** (off by default) handles machines where Windows' idle counter is periodically reset; ordinary input still resets the timer, and active status is noted on the panel.
 - When both Stay Awake and Idle Monitoring are requested, **Stay Awake takes precedence**.
 
@@ -68,7 +68,7 @@ Templates prefill an editable form and only take effect after you save.
 - **Search and sorting** in the process picker preserve checked targets, including items hidden by the current filter.
 - **Scheduled process conditions** can either skip a blocked occurrence or wait until a deadline (repeated scans never extend the original deadline).
 - **Time windows** crossing midnight use their starting weekday; equal start and end times cover the full selected day.
-- **Battery rules** fire once when the percentage drops below the threshold and re-arm after recovery. Renaming a rule or changing its action does not re-arm it.
+- **Battery rules** fire once when the percentage drops below the threshold and become ready again after charging back above it. Renaming a rule or changing its action does not reset that state.
 - **Due window & checkpoints**: schedules stay due during the scheduled minute and the following minute (including after startup or resume); older misses are skipped. A scheduled action queues only after its occurrence checkpoint saves successfully; save failures skip that occurrence and show an error without retrying in the same session.
 - **Disabling or editing a rule** cancels any outdated pending action. Tasks require IdleTrigger to be running and are not registered in Windows Task Scheduler.
 
@@ -130,7 +130,7 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
   - Fullscreen apps, presentations, and foreground game activity can pause automatic switching.
   - **Battery dark mode** overrides the schedule while on battery (the panel shows *"On battery: dark"*).
   - **Manual switch** (`Win+Shift+D` when global hotkeys are enabled, or via the panel) holds until the next scheduled transition and takes priority over battery dark mode.
-  - **Snooze** chips postpone the next scheduled switch by **30 minutes**, **1 hour**, or **until the next light boundary** without canceling manual choices or battery dark mode. Click the armed chip again or the cancel link to clear it.
+  - **Snooze** chips postpone the next scheduled switch by **30 minutes**, **1 hour**, or **To morning** (until the next scheduled switch to light) without canceling manual choices or battery dark mode. Click the armed chip again or the cancel link to clear it.
 
 ### Appearance Linkage & Lock-Key Notices
 
@@ -154,8 +154,8 @@ Use `"%1"` (equivalent to `%L` / `%V`) for one path, or `%*` for all paths with 
 ## Self-Update
 
 - When enabled in **Settings**, opening the control panel checks GitHub Releases quietly in the background (**up-to-date results cache for 12 hours; failed checks retry after 10 minutes**).
-- **Check for Updates** in the tray menu and **Settings → Application** runs an explicit check: up-to-date or error results open a dialog, while a new version opens the one-click confirmation directly.
-- One confirmation downloads, SHA-256-verifies, installs, and restarts the app. The `update/` staging folder beside the EXE is reclaimed automatically after a successful upgrade (any non-updater files inside are left untouched).
+- **Check for Updates** in the tray menu and **Settings → Application** runs an explicit check: up-to-date or error results open a dialog, while a new version opens the update confirmation dialog directly.
+- After confirmation, the update downloads, verifies with SHA-256, installs, and restarts the app. The `update/` staging folder beside the EXE is reclaimed automatically after a successful upgrade (any non-updater files inside are left untouched).
 
 <details>
 <summary>Caching and version-safety guarantees</summary>
@@ -184,7 +184,7 @@ All user data lives in **`%LOCALAPPDATA%\IdleTrigger`** (first launch migrates a
 
 - Loading never rewrites `config.toml`. App saves preserve comments, unknown keys, and unchanged rule blocks.
 - **Settings merge**: saving merges only the fields you edited over the latest config; unrelated live changes do not force reopening Settings. Conflicting edits prompt for confirmation. Autostart changes only when you toggle its checkbox.
-- **External edits**: valid edits reload automatically. Syntax errors, mistyped settings, or malformed rule containers retain the last valid runtime config and menu registrations until you fix and re-save. Individual invalid rules stay disabled and preserved. A mistyped field falls back to its default with a startup notice.
+- **External edits**: valid edits reload automatically. Syntax errors, mistyped settings, or malformed rule lists retain the last valid runtime config and menu registrations until you fix and re-save. Individual invalid rules stay disabled and preserved. A mistyped field falls back to its default with a startup notice.
 - **Recovery files**: `state.json.corrupt-*` preserves unparseable state files; `panic.txt` records fatal-error details when available. Back up both `config.toml` and `state.json` before restoring a setup.
 
 </details>

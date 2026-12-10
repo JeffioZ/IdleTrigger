@@ -2,9 +2,9 @@
 
 <h1>IdleTrigger</h1>
 
-<p><strong>Lightweight, native Windows power automation in one standalone EXE.</strong></p>
+<p><strong>Native Windows power automation in one standalone EXE.</strong></p>
 
-<p>Keep work running, respond to real input inactivity,<br>and automate power or Windows themes by time and process.</p>
+<p>Prevent automatic sleep while you work, run power actions after real input inactivity,<br>and automate power states or Windows themes by schedule and process.</p>
 
 <p>
   <a href="https://github.com/JeffioZ/IdleTrigger/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/JeffioZ/IdleTrigger?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=37BFF3"></a>
@@ -51,7 +51,7 @@ See the [screenshot gallery](docs/screenshots.md) for the panel and context-menu
 | 🔁 | **Automatic Tasks** | Automate power actions by process, schedule, or battery level using editable templates right from the panel. |
 | 📂 | **Explorer Context Menu** | Copy full multi-selections in six formats and run custom single, per-item, or batch rules ([context-menu guide](docs/user-guide.md#explorer-context-menu)). |
 | 🌗 | **Day / Night** | Switch Windows themes by schedule or sunrise/sunset, with optional wallpaper/cursor linkage, snooze, and fullscreen pause. |
-| 🔄 | **Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; one confirm downloads, SHA-256-verifies, and restarts. |
+| 🔄 | **Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; confirm once to download, verify with SHA-256, and restart. |
 
 **Small by design:** IdleTrigger is a standalone native Win32 app for Windows 10 / Windows Server 2016 or later. It needs no installer, service, WebView, simulated input, or extra runtime. Settings stay in a readable TOML file in the per-user data folder.
 
