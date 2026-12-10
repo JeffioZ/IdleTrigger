@@ -28,7 +28,7 @@ IdleTrigger 使用 Rust 1.95+（见 workspace `rust-version`）、原生 Win32 �
 
 Config writes are serialized and published only after successful saving. Settings merge changed fields against their opening baseline, preserving unrelated live changes. Coupled schedule, wallpaper, and notification fields merge as groups. Conflicting groups require confirmation, checked again against the latest values before writing. A disk change not yet loaded still blocks saving. Rule editors retain their own conflict checks. Workers post messages to the UI thread rather than directly changing controls. Runtime task state and occurrence bookkeeping are separate from user settings.
 
-配置写入串行执行，保存成功后发布。设置按打开时基线合并已编辑字段，保留无关的运行态修改；相互依赖的计划、壁纸、提示按键字段按组处理。冲突组须确认，写入前再核对最新值；磁盘上尚未载入的更改仍会阻止保存。规则编辑器保留各自的冲突检测。后台线程通过消息通知 UI，不直接修改控件。任务运行态、触发记录和用户设置分别维护。
+配置写入串行执行，保存成功后才发布。设置保存时以窗口打开时的基线为准，仅合并已编辑字段，保留无关的运行态修改；相互依赖的计划、壁纸、提示按键字段按组处理。冲突组须经确认，并在写入前再次核对最新值；磁盘上尚未载入的更改仍会阻止保存。规则编辑器保留各自的冲突检测。后台线程通过消息通知 UI，不直接修改控件。任务运行态、触发记录和用户设置分别维护。
 
 New windows and controls go through `kit` or delegate to its primitives. Dependencies flow from windows to `kit` to painting/theme/choice utilities; `kit` does not read window-specific globals. Page specs own geometry and captions, while window modules own draft values. DPI scaling retains original geometry/font metrics to avoid cumulative rounding drift. Theme switching, appearance application/restoration, and repair share one worker queue; completion messages update the UI after background operations release their locks.
 
@@ -36,15 +36,15 @@ New windows and controls go through `kit` or delegate to its primitives. Depende
 
 Settings validation and merging live in `settings::model`, without control IDs or runtime globals. Successful transactions compute side-specific appearance changes, so unrelated saves do not reapply wallpaper or pointers. DPI utilities notify the owning window after scaling; theme operations return typed completion data to the main UI dispatcher. Configuration internals are private in production; snapshots, initialization, saves, and validated reloads go through `runtime`.
 
-设置校验与合并位于 `settings::model`，不依赖控件 ID 或运行态全局变量。成功保存后按浅/深色及壁纸/指针分别计算变化，无关保存不重新应用外观。DPI 工具缩放后通知所属窗口；主题操作返回明确的完成结果，由主消息分发层更新 UI。生产代码中的配置内部状态不可直接访问，快照、初始化、保存与校验重载统一通过 `runtime`。
+设置校验与合并位于 `settings::model`，不依赖控件 ID 或运行态全局变量。成功保存后按浅/深色及壁纸/指针分别计算变化，无关保存不重新应用外观。DPI 工具缩放后通知所属窗口；主题操作返回明确的完成结果，由主消息分发层更新 UI。生产代码中的配置内部状态不可直接访问，快照、初始化、保存与校验重载统一通过 `runtime` 处理。
 
 `background_io` bounds read-only preparation to ten seconds and stops waiting promptly on exit. Only one outstanding read is allowed, including after a timeout; a late result is discarded and may not publish config or change the system. Native mutations remain on the serial worker and are not forcibly interrupted. Exit retains the tray status until theme/Explorer recovery has completed.
 
-`background_io` 将只读准备工作的等待限制为 10 秒，退出时及时停止等待；超时后仍只允许一个未完成读取，迟到结果会丢弃，不得发布配置或修改系统。系统修改仍由串行工作线程执行，不强行中断。退出期间保留托盘状态，直到主题或 Explorer 的恢复完成。
+`background_io` 将只读准备工作的等待限制为 10 秒，退出时及时停止等待；超时后仍只允许存在一个未完成的读取，迟到的结果会被丢弃，不得发布配置或修改系统。系统修改仍由串行工作线程执行，不强行中断。退出期间保留托盘状态，直到主题或 Explorer 的恢复完成。
 
 Cursor schemes combine current-user and built-in Windows entries, with current-user names taking precedence. Windows stores comma-separated paths in a different role order from the original restore snapshot; the conversion is explicit. New snapshots preserve all 17 roles. Existing 15-role snapshots retain their original values and capture the two extra roles before the first application that can change them.
 
-指针方案同时读取当前用户和 Windows 内置方案，同名时优先使用用户方案。Windows 的逗号分隔路径顺序与原有恢复快照不同，读取时明确转换。新快照保存全部 17 个角色；已有的 15 角色快照保留原值，在首次可能修改新增两个角色前补齐它们的原始状态。
+指针方案同时读取当前用户和 Windows 内置方案，同名时优先使用用户方案。Windows 存储的逗号分隔路径顺序与原有恢复快照不同，读取时会做显式转换。新快照保存全部 17 个角色；已有的 15 角色快照保留原值，在首次可能修改新增两个角色前补齐它们的原始状态。
 
 Explorer copying uses an STA local COM server inside the same EXE (`IExecuteCommand` / `IObjectWithSelection`); it receives the full selection and writes the clipboard once. Six fixed current-user CLSIDs serve the copy formats, with a seventh for custom rules; registration and cleanup follow the menu configuration. Folder-background commands use the direct command entry. Copy helpers query the running tray's last valid settings through `ctx:copy-settings`; an IPC failure is not permission to fall back to potentially invalid disk settings. Custom rules share the selection handler for batch execution and validate scope, filters, and expanded command length before launch.
 
@@ -78,7 +78,7 @@ Use `pwsh -NoProfile -File build/build.ps1` for x64, `-Architecture x86` for x86
 
 Release size is measured on the normal `dist` executables with the same compiler and features. The release profile uses `opt-level = "z"`, ThinLTO, one codegen unit, and stripped symbols. Keep unwinding: window and worker guards depend on `catch_unwind`. Build dependencies and unused Windows bindings do not imply equivalent code in the linked EXE; inspect a linker map before removing functionality or dependencies.
 
-比较 Release 体积时，使用相同编译器和功能集构建的 `dist` 正式 EXE。Release 已采用 `opt-level = "z"`、ThinLTO、单代码生成单元和符号剥离。窗口与工作线程通过 `catch_unwind` 恢复异常，因此保留栈展开。构建依赖和未使用的 Windows 绑定不等于最终 EXE 中的代码体积；精简前应结合链接映射判断。
+比较 Release 体积时，应使用相同编译器和功能集构建出的 `dist` 正式 EXE。Release 已采用 `opt-level = "z"`、ThinLTO、单代码生成单元和符号剥离。窗口与工作线程通过 `catch_unwind` 恢复异常，因此保留栈展开。构建依赖和未使用的 Windows 绑定不等于最终 EXE 中的代码体积；精简前应结合链接映射判断。
 
 Keep the Windows binding crates' default features disabled; the application uses explicit API features and does not need their optional standard-library/async extensions. Full COM error information remains enabled. Runtime JSON uses the string reader consistently to avoid linking both string and byte-slice parser instances. Automation and context-menu rules share `toml_rules` for table preservation and field patches; their validation policies remain separate.
 
@@ -122,7 +122,7 @@ Only devtools builds recognize these switches, all requiring `IDLETRIGGER_DEVTOO
 
 For convenience, `pwsh -NoProfile -File build/run-devtools.ps1` launches the diagnostic EXE with switches such as `-Preview`, `-Log`, `-AppData`, `-Capture`, and `-Extra`. Other switches are defined in `devtools.rs`. Window-DC/BitBlt captures do not prove physical mouse interaction or desktop compositing. Native-message tests cover control states; real input, high contrast, text scaling, mixed-DPI monitors, resume, and actual system actions require a suitable Windows test environment.
 
-日常可通过 `pwsh -NoProfile -File build/run-devtools.ps1` 传入 `-Preview`、`-Log`、`-AppData`、`-Capture`、`-Extra` 等参数启动诊断 EXE；其他开关见 `devtools.rs`。窗口 DC/BitBlt 捕获不能证明真实鼠标及桌面合成效果。原生消息测试覆盖控件状态；真实输入、高对比、文本缩放、混合 DPI、恢复及实际系统操作需在合适的 Windows 环境验证。
+日常可通过 `pwsh -NoProfile -File build/run-devtools.ps1` 传入 `-Preview`、`-Log`、`-AppData`、`-Capture`、`-Extra` 等参数启动诊断 EXE；其他开关见 `devtools.rs`。窗口 DC/BitBlt 捕获不能代表真实的鼠标交互与桌面合成效果。原生消息测试覆盖控件状态；真实输入、高对比、文本缩放、混合 DPI、恢复及实际系统操作需在合适的 Windows 环境验证。
 
 The current capture sequence covers the panel, five settings pages, the task manager and editor, a choice popup, and the context-menu manager. Curated documentation PNGs live in `docs/images/` and are indexed in [Screenshots](screenshots.md); temporary BMPs remain beside the diagnostic EXE. Refresh documentation images when the visible UI changes, without treating a screenshot refresh as a full regression run.
 
@@ -130,4 +130,4 @@ The current capture sequence covers the panel, five settings pages, the task man
 
 Cover both languages/themes for UI changes; preserve drafts across DPI/theme changes and reuse shared controls. Config changes must update the model, example, tests, locales, and tooltips. Keep generated output, local config, logs, and diagnostic captures out of Git.
 
-UI 修改兼顾双语和深浅色，DPI/主题变化保留草稿并复用共享控件。配置变化同步模型、示例、测试、文案及提示。生成物、本机配置、日志和诊断截图不进 Git。
+UI 修改需兼顾双语和深浅色，DPI 或主题变化时保留草稿并复用共享控件。配置变更时需同步更新模型、示例、测试、文案及提示。生成物、本机配置、日志和诊断截图不要提交到 Git。

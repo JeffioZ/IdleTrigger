@@ -18,7 +18,7 @@ Direct task creation, theme-linked appearance settings, lock-key notices, and th
 
 Custom rules and menu options share one dedicated window. Master switch and menu options apply immediately.
 
-自定义规则与菜单选项整合在独立窗口中，总开关与菜单选项即时生效。
+自定义规则与菜单选项位于同一独立窗口中，总开关和各项菜单设置均即时生效。
 
 | 简体中文 · 浅色 | 简体中文 · 深色 |
 | --- | --- |
