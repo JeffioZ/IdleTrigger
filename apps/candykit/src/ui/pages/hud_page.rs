@@ -10,7 +10,7 @@ use cpui::{Style, Ui};
 use crate::ui::state::{ToastKind, UiState};
 use crate::ui::tokens::{CandyPalette, FS_BODY, FS_META, R_CARD, decel};
 use crate::ui::widgets::{
-    TagTone, chip_button, l1_card, page_header, pill_tag, row_divider, setting_row,
+    ContainerDynExt, TagTone, chip_button, l1_card, page_header, pill_tag, row_divider, setting_row,
 };
 use crate::{cfg_map, t_pub};
 
@@ -89,14 +89,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .hover(move |s| s.bg(p.row_hover).border(1.0, p.outline_hover))
             .active(move |s| s.bg(p.row_active).border(1.0, p.outline_hover));
     }
-    let (_, stage_resp) = stage.children_with_response(|ui| {
+    let stage_resp = stage.body_with_response(|ui| {
         // Equal 16px breathing space above and below the preview pill
         ui.row()
             .w_fill()
             .py(16.0)
             .justify_center()
             .items_center()
-            .children(|ui| {
+            .body(|ui| {
                 // Miniature 1:1 desktop L3 floating card (fixed 38px height prevents layout shift)
                 let mut pill = ui
                     .row()
@@ -110,7 +110,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 if !p.dark {
                     pill = pill.shadow(8.0, 2.0, p.shadow_l3);
                 }
-                pill.children(|ui| {
+                pill.body(|ui| {
                     let dot_color = if stage_interactive && state.hud_preview_on {
                         p.success
                     } else {
@@ -146,7 +146,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .py(10.0)
             .justify_between()
             .items_center()
-            .children(|ui| {
+            .body(|ui| {
                 let status_sub = if !cfg.lock_keys_enabled {
                     t_pub("hud_preview_sub_off")
                 } else if any_key.is_none() {
@@ -181,7 +181,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             Some(&t_pub("hud_keys_sub")),
             sub_disabled,
             |ui| {
-                ui.row().gap(5.0).children(|ui| {
+                ui.row().gap(5.0).body(|ui| {
                     if chip_button(
                         ui,
                         "lock_caps",

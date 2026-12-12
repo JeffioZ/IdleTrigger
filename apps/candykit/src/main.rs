@@ -2,7 +2,7 @@
 //! power, day/night theme, automation, context-menu, and screen HUD utility.
 //!
 //! Hybrid architecture:
-//! - Unique main window (`700 × 496`, resizable, remembered in `state.json`)
+//! - Unique fixed-size main window (`700 × 540`, pin state remembered in `state.json`)
 //!   and custom opaque rounded tray menu (`ui/tray_menu.rs`) rendered with
 //!   `cpui` (CPU software rendering, system fonts, zero WebView).
 //! - Lightweight Win32 system layer hosted on the main message-pumping thread:
@@ -174,6 +174,7 @@ static IDLE_MS: AtomicI64 = AtomicI64::new(0);
 static IDLE_CLOCK: std::sync::LazyLock<Mutex<idle_monitor::Clock>> =
     std::sync::LazyLock::new(|| Mutex::new(idle_monitor::Clock::default()));
 static ON_AC: AtomicBool = AtomicBool::new(true);
+static HAS_BATTERY: AtomicBool = AtomicBool::new(false);
 static BATTERY_PERCENT: AtomicI32 = AtomicI32::new(100);
 static BATTERY_BLOCKED: AtomicBool = AtomicBool::new(false);
 static NOSLEEP_EXECUTION_ON: AtomicBool = AtomicBool::new(false);
@@ -924,6 +925,7 @@ fn finish_theme_requests() {
     }
 }
 
+#[cfg(panic = "unwind")]
 pub(crate) fn guarded_proc(
     name: &str,
     hwnd: HWND,
@@ -944,10 +946,35 @@ pub(crate) fn guarded_proc(
     }
 }
 
+#[cfg(not(panic = "unwind"))]
+#[inline]
+pub(crate) fn guarded_proc(
+    _name: &str,
+    _hwnd: HWND,
+    _msg: u32,
+    _wparam: WPARAM,
+    _lparam: LPARAM,
+    body: impl FnOnce() -> LRESULT,
+) -> LRESULT {
+    body()
+}
+
 // ---- Window & Tray commands ----------------------------------------------
 
 pub fn show_panel() {
     ui::show_main_window();
+}
+
+pub fn show_settings() {
+    ui::open_page(ui::state::Page::Settings);
+}
+
+pub(crate) fn power_supply_snapshot() -> (bool, Option<i32>) {
+    let on_ac = ON_AC.load(Ordering::SeqCst);
+    let pct = HAS_BATTERY
+        .load(Ordering::SeqCst)
+        .then(|| BATTERY_PERCENT.load(Ordering::SeqCst).clamp(0, 100));
+    (on_ac, pct)
 }
 
 pub fn toggle_panel() {
@@ -1553,6 +1580,10 @@ fn refresh_battery() {
             }
             let ac_known = status.ACLineStatus == 0 || status.ACLineStatus == 1;
             let has_battery = status.BatteryFlag & 128 == 0;
+            HAS_BATTERY.store(
+                has_battery && status.BatteryLifePercent <= 100,
+                Ordering::SeqCst,
+            );
             if ac_known && has_battery && status.BatteryLifePercent <= 100 {
                 automation::on_battery(status.ACLineStatus == 1, status.BatteryLifePercent as i32);
             }
@@ -1694,7 +1725,7 @@ pub fn t_args(key: &str, arguments: &[&str]) -> String {
     candykit_core::i18n::format(&t(key), arguments)
 }
 
-#[cfg(test)]
+#[cfg(all(test, panic = "unwind"))]
 #[test]
 fn guarded_proc_catches_panics_and_degrades_to_default() {
     let result = guarded_proc(

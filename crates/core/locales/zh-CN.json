@@ -577,5 +577,15 @@
   "process_picker_no_results_title": "未找到匹配进程",
   "process_picker_no_results_sub": "试试换个关键词，或清除搜索条件",
   "theme_solar_now": "当前 %s",
-  "tray_idle_format": "%s 分钟后%s"
+  "tray_idle_format": "%s 分钟后%s",
+  "home_title": "概览",
+  "home_supply_ac": "交流供电",
+  "home_supply_ac_pct": "交流供电 · %d%%",
+  "home_supply_battery_pct": "电池供电 · %d%%",
+  "home_policy_label": "电源策略",
+  "home_policy_screen_on": "屏幕保持常亮",
+  "home_policy_system_only": "仅阻止睡眠",
+  "home_battery_label": "电池保护",
+  "home_battery_threshold": "电量 ≥ %d%% 允许",
+  "home_battery_ac_only": "仅交流供电"
 }

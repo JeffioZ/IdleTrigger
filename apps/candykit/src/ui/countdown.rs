@@ -22,7 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::ui::tokens::{
     CandyPalette, FS_CTRL, FS_SUB, build_cpui_theme, candy_fonts, candy_locale,
 };
-use crate::ui::widgets::ghost_icon_btn;
+use crate::ui::widgets::{ContainerDynExt, UiDynExt, ghost_icon_btn};
 
 pub const CARD_W: f32 = 412.0;
 const CARD_H: f32 = 164.0;
@@ -146,7 +146,7 @@ pub fn render(
     if !crate::system::is_windows_11() {
         root = root.border(1.0, p.outline);
     }
-    root.children(|ui| {
+    root.body(|ui| {
         // ---- Section 1: Draggable header (icon + title + pill + close) -----
         ui.row()
             .w_fill()
@@ -156,7 +156,7 @@ pub fn render(
             .items_start()
             .gap(12.0)
             .drag_window()
-            .children(|ui| {
+            .body(|ui| {
                 ui.row()
                     .w(34.0)
                     .h(34.0)
@@ -164,23 +164,23 @@ pub fn render(
                     .bg(tone_bg)
                     .items_center()
                     .justify_center()
-                    .children(|ui| {
+                    .body(|ui| {
                         ui.icon(icon).size(17.0).text_color(tone_fg);
                     });
 
-                ui.column().w(Sizing::FILL).gap(4.0).children(|ui| {
+                ui.column().w(Sizing::FILL).gap(4.0).body(|ui| {
                     ui.row()
                         .w_fill()
                         .justify_between()
                         .items_center()
                         .gap(8.0)
-                        .children(|ui| {
+                        .body(|ui| {
                             ui.text(&snap.title)
                                 .text_size(14.5)
                                 .font_semibold()
                                 .text_color(p.text1);
 
-                            ui.row().items_center().gap(6.0).children(|ui| {
+                            ui.row().items_center().gap(6.0).body(|ui| {
                                 // Tabular countdown pill
                                 ui.row()
                                     .px(8.0)
@@ -188,7 +188,7 @@ pub fn render(
                                     .rounded(999.0)
                                     .bg(tone_bg)
                                     .items_center()
-                                    .children(|ui| {
+                                    .body(|ui| {
                                         ui.text(&snap.remaining_pill)
                                             .text_size(FS_SUB)
                                             .font_semibold()
@@ -219,7 +219,7 @@ pub fn render(
         ui.spacer();
 
         // ---- Section 2: Continuous smooth countdown progress bar -----------
-        ui.row().w_fill().px(18.0).pb(14.0).children(|ui| {
+        ui.row().w_fill().px(18.0).pb(14.0).body(|ui| {
             let mut prog_th = ui.theme();
             prog_th.accent = tone_fg;
             prog_th.muted = tone_bg;
@@ -227,7 +227,7 @@ pub fn render(
             if !reduced_motion {
                 prog_th.motion = 0.0;
             }
-            ui.with_theme(prog_th, |ui| {
+            ui.with_theme_body(prog_th, |ui| {
                 ui.progress(snap.progress).w(Sizing::FILL);
             });
         });
@@ -242,7 +242,7 @@ pub fn render(
             .justify_end()
             .items_center()
             .gap(8.0)
-            .children(|ui| {
+            .body(|ui| {
                 if let Some(exec_lbl) = &snap.execute_label {
                     if ui.button(&snap.cancel_label).outline().clicked() {
                         did_cancel = true;

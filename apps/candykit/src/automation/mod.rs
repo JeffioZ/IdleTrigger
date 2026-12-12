@@ -88,28 +88,6 @@ pub static RUNTIME_STATE: Mutex<auto::RuntimeState> = Mutex::new(auto::RuntimeSt
     window_pinned: false,
 });
 
-/// Reads the remembered main-window logical size from `state.json`.
-pub(crate) fn saved_window_size() -> Option<(u32, u32)> {
-    crate::runtime::lock(&RUNTIME_STATE).window_size
-}
-
-/// Persists the main-window logical size into `state.json` (never touches `config.toml`).
-pub(crate) fn save_window_size(width: u32, height: u32) {
-    let size = (width.clamp(640, 2400), height.clamp(468, 1600));
-    let changed = {
-        let mut state = crate::runtime::lock(&RUNTIME_STATE);
-        if state.window_size == Some(size) {
-            false
-        } else {
-            state.window_size = Some(size);
-            true
-        }
-    };
-    if changed && let Err(error) = persist_state() {
-        crate::log_line(&format!("save window size state failed: {error}"));
-    }
-}
-
 /// Reads the remembered always-on-top pin state from `state.json`.
 pub(crate) fn saved_window_pinned() -> bool {
     crate::runtime::lock(&RUNTIME_STATE).window_pinned

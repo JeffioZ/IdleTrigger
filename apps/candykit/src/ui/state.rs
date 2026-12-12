@@ -189,6 +189,7 @@ pub struct TrayMenuState {
 /// Commands delivered from the Win32 tray/hidden-window layer to `CandyKitApp`.
 pub enum UiCmd {
     ShowMainWindow,
+    OpenPage(Page),
     ToggleMainWindow,
     ShowTrayMenu {
         cursor_px: (i32, i32),
@@ -228,8 +229,6 @@ pub struct UiState {
     /// HUD page live preview key (VK_CAPITAL / VK_NUMLOCK / VK_SCROLL) and on/off state.
     pub hud_preview_vk: i32,
     pub hud_preview_on: bool,
-    /// Last snooze deadline string kept during collapse animation.
-    pub last_snooze_until: String,
     /// Active unified update modal (stable or prerelease).
     pub update_modal: Option<UpdateModal>,
     /// Whether user dismissed a stable update modal ("稍后再说") and wants the
@@ -252,7 +251,6 @@ pub struct UiState {
     pub last_icon_sys_dark: Option<bool>,
     pub last_border_dark: Option<bool>,
     pub last_applied_pinned: Option<bool>,
-    pub last_window_size: (u32, u32),
     /// Whether the main window is pinned always-on-top.
     pub pinned: bool,
     /// True while a native OS `FileDialog` is open so we temporarily lower
@@ -264,8 +262,6 @@ pub struct UiState {
     pub browse_wallpaper_dark: bool,
     /// Tracks timed Stay Awake total seconds so the Bento progress track fills accurately.
     pub timed_total_secs: u64,
-    /// Last non-zero remaining seconds so collapse animation still shows readable text.
-    pub last_timed_secs: u64,
     /// Whether we need to re-sync cpui theme / locale on next frame.
     pub theme_dirty: bool,
     pub locale_dirty: bool,
@@ -289,7 +285,7 @@ pub struct UiState {
 }
 
 impl UiState {
-    pub fn new(initial_size: (u32, u32), initial_pinned: bool) -> Self {
+    pub fn new(initial_pinned: bool) -> Self {
         let dark = crate::theme::is_dark();
         // Top padding 12 + Logo 34 + mb 8 + column gap 3 = 57.0
         let initial_rail_y = 57.0;
@@ -307,7 +303,6 @@ impl UiState {
             licenses_open: false,
             hud_preview_vk: crate::popups::VK_CAPITAL,
             hud_preview_on: true,
-            last_snooze_until: String::new(),
             update_modal: None,
             show_stable_update_pill: false,
             confirm_modal: None,
@@ -320,13 +315,11 @@ impl UiState {
             last_icon_sys_dark: None,
             last_border_dark: None,
             last_applied_pinned: Some(initial_pinned),
-            last_window_size: initial_size,
             pinned: initial_pinned,
             file_dialog_open: false,
             file_dialog_saw_blur: false,
             browse_wallpaper_dark: false,
             timed_total_secs: 0,
-            last_timed_secs: 0,
             theme_dirty: false,
             locale_dirty: false,
             theme_t: if dark { 1.0 } else { 0.0 },

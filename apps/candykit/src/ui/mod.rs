@@ -34,7 +34,7 @@ use crate::ui::tokens::{
     CandyPalette, DARK, FS_BODY, FS_CTRL, FS_META, LIGHT, R_MENU, build_cpui_theme, candy_fonts,
     candy_locale, decel,
 };
-use crate::ui::widgets::{TagTone, draw_brand_logo, pill_tag};
+use crate::ui::widgets::{ContainerDynExt, TagTone, UiDynExt, draw_brand_logo, pill_tag};
 use crate::{t_args, t_pub};
 
 cpui::actions! {
@@ -43,10 +43,8 @@ cpui::actions! {
     }
 }
 
-const DEFAULT_W: u32 = 700;
-const DEFAULT_H: u32 = 496;
-const MIN_W: f32 = 640.0;
-const MIN_H: f32 = 468.0;
+const WINDOW_W: u32 = 700;
+const WINDOW_H: u32 = 540;
 /// Grace period (seconds) a hidden main window stays warm for instant reopen
 /// before being destroyed to drop `View`, `FontSystem`, and trim working set.
 const IDLE_RECLAIM_SECS: u64 = 30;
@@ -103,6 +101,10 @@ pub fn show_main_window() {
     send_cmd(UiCmd::ShowMainWindow);
 }
 
+pub fn open_page(page: Page) {
+    send_cmd(UiCmd::OpenPage(page));
+}
+
 pub fn toggle_main_window() {
     send_cmd(UiCmd::ToggleMainWindow);
 }
@@ -154,7 +156,6 @@ pub fn request_quit() {
 /// All hidden Win32 system windows (`tray`, `LOCK_POLL_TIMER`, layered HUDs)
 /// created on this thread pump seamlessly inside winit's `GetMessageW` loop.
 pub fn run(start_visible: bool) {
-    let initial_size = crate::automation::saved_window_size().unwrap_or((DEFAULT_W, DEFAULT_H));
     let initial_pinned = crate::automation::saved_window_pinned();
     let dark = crate::theme::is_dark();
     let reduced = !crate::popups::client_area_animations();
@@ -175,7 +176,7 @@ pub fn run(start_visible: bool) {
         .fonts(candy_fonts());
 
     let app = CandyKitApp {
-        state: UiState::new(initial_size, initial_pinned),
+        state: UiState::new(initial_pinned),
         waker_installed: false,
         start_visible,
     };
@@ -193,14 +194,12 @@ struct CandyKitApp {
 
 impl CandyKitApp {
     fn main_window_options(&self) -> Options {
-        let (w, h) = self.state.last_window_size;
         let dark = self.state.dark;
         let reduced = self.state.reduced_motion;
         Options::new("CandyKit")
-            .size(w.max(MIN_W as u32), h.max(MIN_H as u32))
-            .min_size(MIN_W, MIN_H)
+            .size(WINDOW_W, WINDOW_H)
             .centered()
-            .resizable(true)
+            .resizable(false)
             .decorations(false)
             .transparent(false)
             .always_on_top(self.state.pinned)
@@ -244,8 +243,6 @@ impl CandyKitApp {
     }
 
     fn hide_main_to_tray(&mut self, app: &mut AppControl<'_>) {
-        let (w, h) = self.state.last_window_size;
-        crate::automation::save_window_size(w, h);
         MAIN_VISIBLE.store(false, Ordering::SeqCst);
         MAIN_HIDDEN_SINCE.store(unix_secs_now().max(1), Ordering::SeqCst);
         app.hide_window(Window::MAIN);
@@ -259,8 +256,6 @@ impl CandyKitApp {
 impl App for CandyKitApp {
     fn close_requested(&mut self, window: Window) -> bool {
         if window == Window::MAIN {
-            let (w, h) = self.state.last_window_size;
-            crate::automation::save_window_size(w, h);
             MAIN_VISIBLE.store(false, Ordering::SeqCst);
             MAIN_HIDDEN_SINCE.store(unix_secs_now().max(1), Ordering::SeqCst);
             return false;
@@ -322,6 +317,10 @@ impl App for CandyKitApp {
         for cmd in cmds {
             match cmd {
                 UiCmd::ShowMainWindow => {
+                    self.open_or_focus_main(app);
+                }
+                UiCmd::OpenPage(page) => {
+                    self.state.navigate_to(page, WINDOW_H as f32);
                     self.open_or_focus_main(app);
                 }
                 UiCmd::ToggleMainWindow => {
@@ -453,8 +452,6 @@ impl App for CandyKitApp {
                     }
                 }
                 UiCmd::Quit => {
-                    let (w, h) = self.state.last_window_size;
-                    crate::automation::save_window_size(w, h);
                     app.quit();
                     return;
                 }
@@ -532,10 +529,7 @@ impl App for CandyKitApp {
         // ---- Main Window (`Window::MAIN`) ----------------------------------
         sync_native_window_chrome(ui, &mut self.state);
 
-        let (lw, lh) = ui.window_size();
-        if lw >= MIN_W && lh >= MIN_H {
-            self.state.last_window_size = (lw.round() as u32, lh.round() as u32);
-        }
+        let (_, lh) = ui.window_size();
 
         for key in self.state.open_dialog_queue.drain(..) {
             ui.open_dialog(key);
@@ -595,51 +589,45 @@ impl App for CandyKitApp {
         if !crate::system::is_windows_11() {
             root = root.border(1.0, p.outline);
         }
-        root.children(|ui| {
+        root.body(|ui| {
             render_left_rail(ui, &p, &mut self.state, lh);
 
             // Native cpui vertical separator between rail and main column
             ui.vertical_separator();
 
             // Main column: 40px custom draggable topbar + scrollable page canvas
-            ui.column()
-                .w(Sizing::FILL)
-                .h_fill()
-                .bg(p.l0)
-                .children(|ui| {
-                    render_topbar(ui, &p, &mut self.state);
+            ui.column().w(Sizing::FILL).h_fill().bg(p.l0).body(|ui| {
+                render_topbar(ui, &p, &mut self.state);
 
-                    let (_, scroll_resp) = ui
-                        .scroll()
-                        .w_fill()
-                        .h(Sizing::FILL)
-                        .px(20.0)
-                        .pt(8.0)
-                        .pb(20.0)
-                        .children_with_response(|ui| {
-                            ui.column()
-                                .w_fill()
-                                .opacity(page_opacity)
-                                .offset(0.0, page_slide_y)
-                                .children(|ui| match self.state.page {
-                                    Page::Home => pages::home::render(ui, &p, &mut self.state, lh),
-                                    Page::Power => pages::power::render(ui, &p, &mut self.state),
-                                    Page::Theme => {
-                                        pages::theme_page::render(ui, &p, &mut self.state)
-                                    }
-                                    Page::Auto => pages::auto_page::render(ui, &p, &mut self.state),
-                                    Page::Ctx => pages::ctx_page::render(ui, &p, &mut self.state),
-                                    Page::Hud => pages::hud_page::render(ui, &p, &mut self.state),
-                                    Page::Settings => {
-                                        pages::settings_page::render(ui, &p, &mut self.state)
-                                    }
-                                });
-                        });
-                    if self.state.reset_scroll {
-                        self.state.reset_scroll = false;
-                        ui.set_scroll_offset(&scroll_resp, 0.0);
-                    }
-                });
+                let scroll_resp = ui
+                    .scroll()
+                    .w_fill()
+                    .h(Sizing::FILL)
+                    .px(20.0)
+                    .pt(6.0)
+                    .pb(16.0)
+                    .body_with_response(|ui| {
+                        ui.column()
+                            .w_fill()
+                            .opacity(page_opacity)
+                            .offset(0.0, page_slide_y)
+                            .body(|ui| match self.state.page {
+                                Page::Home => pages::home::render(ui, &p, &mut self.state, lh),
+                                Page::Power => pages::power::render(ui, &p, &mut self.state),
+                                Page::Theme => pages::theme_page::render(ui, &p, &mut self.state),
+                                Page::Auto => pages::auto_page::render(ui, &p, &mut self.state),
+                                Page::Ctx => pages::ctx_page::render(ui, &p, &mut self.state),
+                                Page::Hud => pages::hud_page::render(ui, &p, &mut self.state),
+                                Page::Settings => {
+                                    pages::settings_page::render(ui, &p, &mut self.state)
+                                }
+                            });
+                    });
+                if self.state.reset_scroll {
+                    self.state.reset_scroll = false;
+                    ui.set_scroll_offset(&scroll_resp, 0.0);
+                }
+            });
         });
 
         // ---- Right-side grouped L1-card sheets & modals --------------------
@@ -672,7 +660,7 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
     let indicator_y = state.rail_from_y + (state.rail_to_y - state.rail_from_y) * slide_t;
     state.rail_shown_y = indicator_y;
 
-    ui.stack().w(68.0).h_fill().bg(p.l0).children(|ui| {
+    ui.stack().w(68.0).h_fill().bg(p.l0).body(|ui| {
         // Sliding PrimaryContainer active indicator pill (200ms Decelerate)
         ui.container(
             Style::default()
@@ -692,15 +680,15 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
             .py(12.0)
             .items_center()
             .gap(3.0)
-            .children(|ui| {
-                let (_, logo_resp) = ui
+            .body(|ui| {
+                let logo_resp = ui
                     .row()
                     .w(34.0)
                     .h(34.0)
                     .items_center()
                     .justify_center()
                     .mb(8.0)
-                    .children_with_response(|ui| {
+                    .body_with_response(|ui| {
                         draw_brand_logo(ui, 28.0, state.theme_t);
                     });
                 ui.tooltip_with(&logo_resp, format!("CandyKit v{}", crate::APP_VERSION));
@@ -773,7 +761,7 @@ fn rail_button(
             .hover(move |s| s.bg(p.l2))
             .active(move |s| s.bg(p.row_active));
     }
-    let (_, resp) = btn.children_with_response(|ui| {
+    let resp = btn.body_with_response(|ui| {
         ui.icon(icon).size(16.0).text_color(fg);
         ui.text(label)
             .text_size(FS_META)
@@ -812,8 +800,8 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .justify_between()
         .items_center()
         .drag_window()
-        .children(|ui| {
-            ui.row().items_center().gap(9.0).children(|ui| {
+        .body(|ui| {
+            ui.row().items_center().gap(9.0).body(|ui| {
                 ui.text("CandyKit")
                     .text_size(FS_BODY)
                     .font_semibold()
@@ -824,7 +812,7 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 }
             });
 
-            ui.row().items_center().gap(4.0).children(|ui| {
+            ui.row().items_center().gap(4.0).body(|ui| {
                 if let Some(ver) = &stable_update_ver
                     && ui
                         .button(t_args("title_update_pill", &[ver]))
@@ -855,14 +843,16 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     pin_th.foreground = p.text3;
                     pin_th.muted = p.l2;
                 }
-                let pin_clicked = ui.with_theme(pin_th, |ui| {
-                    ui.button(&pin_tip)
+                let mut pin_clicked = false;
+                ui.with_theme_body(pin_th, |ui| {
+                    pin_clicked = ui
+                        .button(&pin_tip)
                         .ghost()
                         .small()
                         .icon(IconName::Pin)
                         .icon_only()
                         .tooltip(&pin_tip)
-                        .clicked()
+                        .clicked();
                 });
                 if pin_clicked {
                     state.pinned = !state.pinned;
@@ -878,8 +868,6 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     true,
                     false,
                 ) {
-                    let (w, h) = state.last_window_size;
-                    crate::automation::save_window_size(w, h);
                     MAIN_VISIBLE.store(false, Ordering::SeqCst);
                     MAIN_HIDDEN_SINCE.store(unix_secs_now().max(1), Ordering::SeqCst);
                     ui.hide_window();
@@ -978,13 +966,13 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     };
 
     ui.dialog("update_modal").children(|ui| {
-        ui.column().w_fill().gap(14.0).children(|ui| {
+        ui.column().w_fill().gap(14.0).body(|ui| {
             ui.row()
                 .w_fill()
                 .justify_between()
                 .items_center()
                 .gap(8.0)
-                .children(|ui| {
+                .body(|ui| {
                     ui.text(t_pub("update_dialog_title"))
                         .text_size(15.0)
                         .font_semibold()
@@ -1024,7 +1012,7 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 .px(14.0)
                 .py(12.0)
                 .gap(10.0)
-                .children(|ui| {
+                .body(|ui| {
                     let hint = t_pub(if modal.prerelease {
                         "update_notes_hint_pre"
                     } else {
@@ -1032,7 +1020,8 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     });
                     ui.text(&hint).text_size(FS_CTRL).text_color(p.text2);
                     if let Some(pct) = downloading_pct {
-                        ui.progress((pct as f64 / 100.0).clamp(0.0, 1.0)).w_fill();
+                        let fraction = (pct > 0).then(|| (pct as f64 / 100.0).clamp(0.0, 1.0));
+                        ui.progress(fraction).w_fill();
                     }
                 });
 
@@ -1043,7 +1032,7 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                 .justify_between()
                 .items_center()
                 .gap(8.0)
-                .children(|ui| {
+                .body(|ui| {
                     if ui
                         .button(t_pub("update_view_notes"))
                         .ghost()
@@ -1059,7 +1048,7 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         pages::settings_page::open_shell_target(&url);
                     }
 
-                    ui.row().items_center().gap(8.0).children(|ui| {
+                    ui.row().items_center().gap(8.0).body(|ui| {
                         let later_lbl = if downloading_pct.is_some() {
                             t_pub("update_background")
                         } else {
@@ -1229,12 +1218,25 @@ fn sync_native_window_chrome(ui: &Ui<'_>, state: &mut UiState) {
                 std::mem::size_of::<i32>() as u32,
             );
             let round: u32 = 2; // DWMWCP_ROUND
-            let _ = DwmSetWindowAttribute(
+            let rounded = DwmSetWindowAttribute(
                 hwnd,
                 windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(33),
                 &round as *const u32 as *const core::ffi::c_void,
                 std::mem::size_of::<u32>() as u32,
-            );
+            )
+            .is_ok();
+            if !rounded {
+                // Windows 10 (no DWMWCP_ROUND): extend DWM frame 1px into the top
+                // client edge so the fixed-size borderless window keeps a native
+                // drop shadow without a 1px top bar.
+                let margins = windows::Win32::UI::Controls::MARGINS {
+                    cxLeftWidth: 0,
+                    cxRightWidth: 0,
+                    cyTopHeight: 1,
+                    cyBottomHeight: 0,
+                };
+                let _ = windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea(hwnd, &margins);
+            }
             let border: u32 = if state.dark { 0x0040_332D } else { 0x00EC_E2DC };
             let _ = DwmSetWindowAttribute(
                 hwnd,

@@ -10,9 +10,9 @@ use cpui::{Align, FileDialog, IconName, Side, Sizing, Ui};
 use crate::ui::state::{ConfirmModal, CtxDrawer, CtxSubTab, ToastKind, UiState, UndoPayload};
 use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_SUB, R_SHEET_CARD, decel};
 use crate::ui::widgets::{
-    TagTone, animated_paused_banner, ghost_icon_btn, l1_card, page_header, pill_tag, row_divider,
-    section_label, section_label_first, setting_row, sheet_canvas_theme, sheet_card,
-    sheet_inner_theme, vertical_row_divider,
+    ContainerDynExt, SheetDynExt, TagTone, UiDynExt, animated_paused_banner, ghost_icon_btn,
+    l1_card, page_header, pill_tag, row_divider, section_label, section_label_first, setting_row,
+    sheet_canvas_theme, sheet_card, sheet_inner_theme, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -57,7 +57,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         } else {
             conflict
         };
-        ui.column().w_fill().mb(10.0).children(|ui| {
+        ui.column().w_fill().mb(10.0).body(|ui| {
             ui.alert(&msg).warning();
         });
     }
@@ -75,7 +75,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .justify_between()
         .items_center()
         .mb(12.0)
-        .children(|ui| {
+        .body(|ui| {
             if ui.segmented(&mut state.ctx_tab).small().children(|g| {
                 g.item(CtxSubTab::Rules, t_pub("ctx_tab_rules"));
                 g.item(CtxSubTab::Options, t_pub("ctx_tab_options"));
@@ -87,7 +87,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             if master_disabled {
                 actions = actions.disabled(true);
             }
-            actions.children(|ui| match state.ctx_tab {
+            actions.body(|ui| match state.ctx_tab {
                 CtxSubTab::Rules => {
                     if ui
                         .button(t_pub("ctx_add_separator"))
@@ -158,7 +158,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             if master_disabled {
                 wrap = wrap.disabled(true);
             }
-            wrap.children(|ui| {
+            wrap.body(|ui| {
                 render_rules_list(ui, p, state, text_op, master_disabled);
             });
         }
@@ -188,7 +188,7 @@ fn render_rules_list(
             let mut lines = empty.lines();
             let title = lines.next().unwrap_or("");
             let sub = lines.next().unwrap_or("");
-            ui.column().w_fill().py(24.0).children(|ui| {
+            ui.column().w_fill().py(24.0).body(|ui| {
                 let mut e = ui.empty(title).icon(IconName::Menu);
                 if !sub.is_empty() {
                     e = e.description(sub);
@@ -218,15 +218,15 @@ fn render_rules_list(
                     .gap(10.0)
                     .px(12.0)
                     .py(7.0)
-                    .children(|ui| {
-                        ui.row().w(Sizing::FILL).children(|ui| {
+                    .body(|ui| {
+                        ui.row().w(Sizing::FILL).body(|ui| {
                             ui.separator();
                         });
                         ui.badge(t_pub("ctx_sep_badge"));
-                        ui.row().w(Sizing::FILL).children(|ui| {
+                        ui.row().w(Sizing::FILL).body(|ui| {
                             ui.separator();
                         });
-                        ui.row().items_center().gap(2.0).children(|ui| {
+                        ui.row().items_center().gap(2.0).body(|ui| {
                             if ghost_icon_btn(
                                 ui,
                                 p,
@@ -269,8 +269,8 @@ fn render_rules_list(
                     .pl(3.0)
                     .pr(12.0)
                     .py(3.0)
-                    .children(|ui| {
-                        let (_, info_resp) = ui
+                    .body(|ui| {
+                        let info_resp = ui
                             .column()
                             .w(Sizing::FILL)
                             .gap(2.0)
@@ -280,8 +280,8 @@ fn render_rules_list(
                             .hover(move |s| s.bg(p.row_hover))
                             .active(move |s| s.bg(p.row_active))
                             .opacity(text_op)
-                            .children_with_response(|ui| {
-                                ui.row().items_center().gap(7.0).children(|ui| {
+                            .body_with_response(|ui| {
+                                ui.row().items_center().gap(7.0).body(|ui| {
                                     ui.text(&rule.title)
                                         .text_size(FS_BODY)
                                         .font_medium()
@@ -299,7 +299,7 @@ fn render_rules_list(
                             to_edit = Some(rule.clone());
                         }
 
-                        ui.row().items_center().gap(2.0).children(|ui| {
+                        ui.row().items_center().gap(2.0).body(|ui| {
                             if ghost_icon_btn(
                                 ui,
                                 p,
@@ -330,7 +330,7 @@ fn render_rules_list(
                             ) {
                                 to_del = Some(idx);
                             }
-                            ui.row().px(4.0).children(|ui| {
+                            ui.row().px(4.0).body(|ui| {
                                 vertical_row_divider(ui, p);
                             });
                             let mut enabled = rule.enabled;
@@ -545,13 +545,13 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     let sheet_th = sheet_canvas_theme(ui, p);
     let inner_th = sheet_inner_theme(ui, p);
-    ui.with_theme(sheet_th, |ui| {
+    ui.with_theme_body(sheet_th, |ui| {
         ui.sheet("ctx_drawer")
             .side(Side::Right)
             .size(404.0)
-            .children(|ui| {
-                ui.with_theme(inner_th, |ui| {
-                    ui.column().fill().children(|ui| {
+            .body(|ui| {
+                ui.with_theme_body(inner_th, |ui| {
+                    ui.column().fill().body(|ui| {
                         let Some(drawer) = state.ctx_drawer.as_mut() else {
                             return;
                         };
@@ -562,7 +562,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .justify_between()
                             .items_center()
                             .pb(10.0)
-                            .children(|ui| {
+                            .body(|ui| {
                                 let title = if drawer.editing_id.is_some() {
                                     t_pub("ctx_form_saved_title")
                                 } else {
@@ -608,10 +608,10 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .py(12.0)
                             .pr(10.0)
                             .gap(12.0)
-                            .children(|ui| {
+                            .body(|ui| {
                                 // ---- Basic Config Card -------------------------
                                 sheet_card(ui, p, &t_pub("ctx_form_title"), |ui| {
-                                    ui.column().w_fill().gap(4.0).children(|ui| {
+                                    ui.column().w_fill().gap(4.0).body(|ui| {
                                         ui.text(t_pub("ctx_field_title"))
                                             .text_size(FS_SUB)
                                             .font_medium()
@@ -628,12 +628,12 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         }
                                     });
 
-                                    ui.column().w_fill().gap(4.0).children(|ui| {
+                                    ui.column().w_fill().gap(4.0).body(|ui| {
                                         ui.text(t_pub("ctx_field_program"))
                                             .text_size(FS_SUB)
                                             .font_medium()
                                             .text_color(p.text2);
-                                        ui.row().w_fill().items_center().gap(6.0).children(|ui| {
+                                        ui.row().w_fill().items_center().gap(6.0).body(|ui| {
                                             if ui
                                                 .text_input(&mut drawer.draft.command)
                                                 .small()
@@ -659,8 +659,8 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                         });
                                     });
 
-                                    ui.grid_cols(2).w_fill().gap(8.0).children(|ui| {
-                                        ui.column().w_fill().gap(4.0).children(|ui| {
+                                    ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
+                                        ui.column().w_fill().gap(4.0).body(|ui| {
                                             ui.text(t_pub("ctx_field_args"))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
@@ -678,7 +678,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 drawer.error = None;
                                             }
                                         });
-                                        ui.column().w_fill().gap(4.0).children(|ui| {
+                                        ui.column().w_fill().gap(4.0).body(|ui| {
                                             ui.text(t_pub("ctx_field_scope"))
                                                 .text_size(FS_SUB)
                                                 .font_medium()
@@ -702,7 +702,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     .rounded(R_SHEET_CARD)
                                     .px(13.0)
                                     .py(10.0)
-                                    .children(|ui| {
+                                    .body(|ui| {
                                         ui.text(preview)
                                             .mono()
                                             .text_size(FS_SUB)
@@ -714,8 +714,8 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                     .open(&mut drawer.advanced_open)
                                     .children(|ui| {
                                         sheet_card(ui, p, "", |ui| {
-                                            ui.grid_cols(2).w_fill().gap(8.0).children(|ui| {
-                                                ui.column().w_fill().gap(4.0).children(|ui| {
+                                            ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
+                                                ui.column().w_fill().gap(4.0).body(|ui| {
                                                     ui.text(t_pub("ctx_field_match"))
                                                         .text_size(FS_SUB)
                                                         .font_medium()
@@ -745,7 +745,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                         drawer.error = None;
                                                     }
                                                 });
-                                                ui.column().w_fill().gap(4.0).children(|ui| {
+                                                ui.column().w_fill().gap(4.0).body(|ui| {
                                                     ui.text(t_pub("ctx_selection_mode"))
                                                         .text_size(FS_SUB)
                                                         .font_medium()
@@ -760,12 +760,12 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 });
                                             });
 
-                                            ui.column().w_fill().gap(4.0).children(|ui| {
+                                            ui.column().w_fill().gap(4.0).body(|ui| {
                                                 ui.text(t_pub("ctx_field_icon"))
                                                     .text_size(FS_SUB)
                                                     .font_medium()
                                                     .text_color(p.text2);
-                                                ui.row().w_fill().items_center().gap(6.0).children(
+                                                ui.row().w_fill().items_center().gap(6.0).body(
                                                     |ui| {
                                                         ui.text_input(&mut drawer.draft.icon)
                                                             .small()
@@ -790,12 +790,12 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 );
                                             });
 
-                                            ui.column().w_fill().gap(4.0).children(|ui| {
+                                            ui.column().w_fill().gap(4.0).body(|ui| {
                                                 ui.text(t_pub("ctx_working_dir"))
                                                     .text_size(FS_SUB)
                                                     .font_medium()
                                                     .text_color(p.text2);
-                                                ui.row().w_fill().items_center().gap(6.0).children(
+                                                ui.row().w_fill().items_center().gap(6.0).body(
                                                     |ui| {
                                                         ui.text_input(
                                                             &mut drawer.draft.working_dir,
@@ -826,7 +826,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                                                 .w_fill()
                                                 .justify_between()
                                                 .items_center()
-                                                .children(|ui| {
+                                                .body(|ui| {
                                                     ui.text(t_pub("ctx_console_label"))
                                                         .text_size(FS_CTRL)
                                                         .font_medium()
@@ -840,7 +840,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
                         // Validation error docked ABOVE the fixed footer!
                         if let Some(err) = &drawer.error {
-                            ui.column().w_fill().pt(4.0).pb(10.0).children(|ui| {
+                            ui.column().w_fill().pt(4.0).pb(10.0).body(|ui| {
                                 ui.alert(err).danger();
                             });
                         }
@@ -853,7 +853,7 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .items_center()
                             .gap(8.0)
                             .pt(10.0)
-                            .children(|ui| {
+                            .body(|ui| {
                                 if ui.button(t_pub("common_cancel")).small().clicked() {
                                     request_close = true;
                                 }

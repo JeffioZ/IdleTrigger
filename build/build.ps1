@@ -34,6 +34,22 @@ try {
     } else {
         @('build', '--locked', '--release')
     }
+    if (-not $Fast) {
+        # Trim local workspace and Cargo registry prefixes from panic/assert
+        # file paths in `.rdata` (saves ~35-50 KiB and avoids leaking host paths).
+        # Cargo merges `--config` array entries onto `.cargo/config.toml` rustflags.
+        $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+        $remapFlags = @("--remap-path-prefix=$repoRoot=.")
+        $regSrc = Join-Path $cargoHome 'registry\src'
+        if (Test-Path -LiteralPath $regSrc) {
+            foreach ($dir in Get-ChildItem -LiteralPath $regSrc -Directory -ErrorAction SilentlyContinue) {
+                $remapFlags += "--remap-path-prefix=$($dir.FullName)=c"
+            }
+        }
+        $remapFlags += "--remap-path-prefix=$cargoHome=c"
+        $tomlFlags = ($remapFlags | ForEach-Object { '"' + ($_ -replace '\\', '\\' -replace '"', '\"') + '"' }) -join ', '
+        $cargoArgs += @('--config', "target.'cfg(all(windows, target_env = `"msvc`"))'.rustflags=[$tomlFlags]")
+    }
     foreach ($arch in $architectures) {
         $targetTriple = if ($arch -eq 'x64') { 'x86_64-pc-windows-msvc' } else { 'i686-pc-windows-msvc' }
         $cargoArgs += @('--target', $targetTriple)

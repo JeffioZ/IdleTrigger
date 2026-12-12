@@ -577,5 +577,15 @@
   "process_picker_no_results_title": "No matching processes",
   "process_picker_no_results_sub": "Try another keyword or clear the search",
   "theme_solar_now": "Now %s",
-  "tray_idle_format": "%sm · %s"
+  "tray_idle_format": "%sm · %s",
+  "home_title": "Overview",
+  "home_supply_ac": "AC Power",
+  "home_supply_ac_pct": "AC · %d%%",
+  "home_supply_battery_pct": "Battery · %d%%",
+  "home_policy_label": "Policy",
+  "home_policy_screen_on": "Keep screen on",
+  "home_policy_system_only": "System only",
+  "home_battery_label": "Battery",
+  "home_battery_threshold": "Allowed ≥ %d%%",
+  "home_battery_ac_only": "AC power only"
 }

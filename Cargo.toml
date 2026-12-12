@@ -10,11 +10,14 @@ license = "MIT"
 
 [workspace.dependencies]
 candykit-core = { path = "crates/core" }
-cpui = { version = "0.2.1", default-features = false }
+cpui = { version = "0.3.0", default-features = false }
 winresource = "0.1.34"
 toml_edit = "0.25.21"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# Statically compile out winit/softbuffer tracing calls in release builds
+# (we do not attach a tracing subscriber).
+tracing = { version = "0.1.44", default-features = false, features = ["release_max_level_off"] }
 # Only alloc-backed bindings are needed; keep optional std/async helpers out.
 windows-core = { version = "0.101.0", default-features = false, features = ["proc-macros"] }
 windows = { version = "0.101.0", default-features = false, features = [
@@ -67,15 +70,17 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
-# Release profile tuned for a small self-contained EXE.
-# ThinLTO with codegen-units = 1 keeps binary size close to fat LTO
-# while cutting rebuild and CI build times substantially.
-# Keep default unwind panic strategy because Win32 WndProc and worker
-# boundaries rely on `std::panic::catch_unwind`.
+# Release profile tuned for a small self-contained EXE:
+# - Root `opt-level = "z"` + `lto = "fat"` + `codegen-units = 1` keeps the
+#   self-contained binary under 4 MiB (~3.8 MiB x64 / ~3.5 MiB x86).
+# - `panic = "abort"` drops x64 SEH unwind tables (.pdata + .rdata UNWIND_INFO)
+#   and cleanup landing pads; the panic hook still writes `panic.txt` before aborting.
+# - Dev/test profiles stay `unwind` so `#[test]` panic-recovery coverage keeps running.
 [profile.release]
 opt-level = "z"
-lto = "thin"
+lto = "fat"
 codegen-units = 1
+panic = "abort"
 strip = true
 
 # Keep CPU pixel compositing, shadow blur, and glyph rasterization vectorized.

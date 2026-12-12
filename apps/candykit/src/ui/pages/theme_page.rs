@@ -8,8 +8,8 @@ use crate::settings::model::AppearanceChanges;
 use crate::ui::state::{ConfirmModal, ThemeSubTab, ToastKind, UiState};
 use crate::ui::tokens::{CandyPalette, FS_CARD, FS_SUB, decel};
 use crate::ui::widgets::{
-    MenuChoice, chip_button, draw_solar_timeline, l1_card, menu_select, page_header, row_divider,
-    section_label, setting_row, time_hhmm_input,
+    ContainerDynExt, MenuChoice, chip_button, draw_solar_timeline, l1_card, menu_select,
+    page_header, row_divider, section_label, setting_row, time_hhmm_input,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -74,14 +74,14 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         .justify_between()
         .items_center()
         .mb(12.0)
-        .children(|ui| {
+        .body(|ui| {
             if ui.segmented(&mut state.theme_tab).small().children(|g| {
                 g.item(ThemeSubTab::Schedule, t_pub("theme_tab_schedule"));
                 g.item(ThemeSubTab::Appearance, t_pub("theme_tab_appearance"));
             }) {
                 state.reset_scroll = true;
             }
-            ui.row().items_center().gap(6.0).children(|ui| {
+            ui.row().items_center().gap(6.0).body(|ui| {
                 let repair_lbl = if repairing {
                     t_pub("theme_repair_started")
                 } else {
@@ -162,100 +162,95 @@ fn render_schedule(
 
     // ---- Top Solar Card ----------------------------------------------------
     l1_card(ui, p, |ui| {
-        ui.column()
-            .w_fill()
-            .px(16.0)
-            .py(14.0)
-            .gap(10.0)
-            .children(|ui| {
+        ui.column().w_fill().px(16.0).py(14.0).gap(10.0).body(|ui| {
+            ui.row()
+                .w_fill()
+                .justify_between()
+                .items_center()
+                .body(|ui| {
+                    ui.text(&headline)
+                        .text_size(FS_CARD)
+                        .font_semibold()
+                        .tabular_nums(true)
+                        .text_color(p.text1);
+                    ui.text(&loc_status).text_size(FS_SUB).text_color(p.text2);
+                });
+
+            let solar_op = ui.animate_with(
+                "theme_solar_op",
+                if disabled { 0.54 } else { 1.0 },
+                decel(0.15, state.reduced_motion),
+            );
+            let rise_tag = if is_sunrise {
+                format!("{rise_hhmm} {}", t_pub("theme_sunrise_short"))
+            } else {
+                format!("{rise_hhmm} {}", t_pub("theme_light_short"))
+            };
+            let set_tag = if is_sunrise {
+                format!("{set_hhmm} {}", t_pub("theme_sunset_short"))
+            } else {
+                format!("{set_hhmm} {}", t_pub("theme_dark_short"))
+            };
+            ui.column().w_fill().gap(10.0).body(|ui| {
+                ui.column().w_fill().opacity(solar_op).body(|ui| {
+                    draw_solar_timeline(
+                        ui,
+                        p,
+                        rise_min,
+                        set_min,
+                        local_now_minutes(),
+                        rise_tag,
+                        set_tag,
+                        "",
+                        state.reduced_motion,
+                    );
+                });
+
+                ui.separator();
+
+                let snooze_tip = t_pub("tip_theme_snooze_presets");
+                let armed = crate::snooze_armed_kind();
+                let snooze_active = crate::theme::engine::snooze_deadline().is_some();
                 ui.row()
                     .w_fill()
                     .justify_between()
                     .items_center()
-                    .children(|ui| {
-                        ui.text(&headline)
-                            .text_size(FS_CARD)
-                            .font_semibold()
-                            .tabular_nums(true)
-                            .text_color(p.text1);
-                        ui.text(&loc_status).text_size(FS_SUB).text_color(p.text2);
-                    });
-
-                let solar_op = ui.animate_with(
-                    "theme_solar_op",
-                    if disabled { 0.54 } else { 1.0 },
-                    decel(0.15, state.reduced_motion),
-                );
-                let rise_tag = if is_sunrise {
-                    format!("{rise_hhmm} {}", t_pub("theme_sunrise_short"))
-                } else {
-                    format!("{rise_hhmm} {}", t_pub("theme_light_short"))
-                };
-                let set_tag = if is_sunrise {
-                    format!("{set_hhmm} {}", t_pub("theme_sunset_short"))
-                } else {
-                    format!("{set_hhmm} {}", t_pub("theme_dark_short"))
-                };
-                ui.column().w_fill().gap(10.0).children(|ui| {
-                    ui.column().w_fill().opacity(solar_op).children(|ui| {
-                        draw_solar_timeline(
-                            ui,
-                            p,
-                            rise_min,
-                            set_min,
-                            local_now_minutes(),
-                            rise_tag,
-                            set_tag,
-                            "",
-                            state.reduced_motion,
-                        );
-                    });
-
-                    ui.separator();
-
-                    let snooze_tip = t_pub("tip_theme_snooze_presets");
-                    let armed = crate::snooze_armed_kind();
-                    let snooze_active = crate::theme::engine::snooze_deadline().is_some();
-                    ui.row()
-                        .w_fill()
-                        .justify_between()
-                        .items_center()
-                        .children(|ui| {
-                            let snooze_lbl = crate::theme::engine::snooze_deadline_text()
-                                .map(|until| t_args("theme_schedule_snoozed_line", &[&until]))
-                                .unwrap_or_else(|| t_pub("theme_snooze_label"));
-                            ui.row().opacity(solar_op).children(|ui| {
-                                ui.text(snooze_lbl).text_size(FS_SUB).text_color(p.text2);
-                            });
-                            // Chips rely on cpui's single native `.disabled(disabled)` dim
-                            ui.row().gap(5.0).children(|ui| {
-                                for (kind, key) in [
-                                    (1u8, "chip_30m_short"),
-                                    (2, "chip_1h_short"),
-                                    (3, "chip_snooze_morning"),
-                                ] {
-                                    let is_on = snooze_active && armed == Some(kind);
-                                    if chip_button(
-                                        ui,
-                                        ("theme_snooze", kind),
-                                        p,
-                                        &t_pub(key),
-                                        is_on,
-                                        Some(&snooze_tip),
-                                        disabled,
-                                        state.reduced_motion,
-                                    ) {
-                                        if is_on {
-                                            crate::clear_theme_snooze();
-                                        } else {
-                                            crate::set_theme_snooze_preset(kind);
-                                        }
+                    .body(|ui| {
+                        let snooze_lbl = crate::theme::engine::snooze_deadline_text()
+                            .map(|until| t_args("theme_schedule_snoozed_line", &[&until]))
+                            .unwrap_or_else(|| t_pub("theme_snooze_label"));
+                        ui.row().opacity(solar_op).body(|ui| {
+                            ui.text(snooze_lbl).text_size(FS_SUB).text_color(p.text2);
+                        });
+                        // Chips rely on cpui's single native `.disabled(disabled)` dim
+                        ui.row().gap(5.0).body(|ui| {
+                            for (kind, key) in [
+                                (1u8, "chip_30m_short"),
+                                (2, "chip_1h_short"),
+                                (3, "chip_snooze_morning"),
+                            ] {
+                                let is_on = snooze_active && armed == Some(kind);
+                                if chip_button(
+                                    ui,
+                                    ("theme_snooze", kind),
+                                    p,
+                                    &t_pub(key),
+                                    is_on,
+                                    Some(&snooze_tip),
+                                    disabled,
+                                    state.reduced_motion,
+                                ) {
+                                    if is_on {
+                                        crate::clear_theme_snooze();
+                                    } else {
+                                        crate::set_theme_snooze_preset(kind);
                                     }
                                 }
-                            });
+                            }
                         });
-                });
+                    });
             });
+        });
     });
 
     // ---- Auto-switch Settings Card -----------------------------------------
@@ -314,7 +309,7 @@ fn render_schedule(
             let mut light_time = cfg.theme_light_time.clone();
             let mut dark_time = cfg.theme_dark_time.clone();
             setting_row(ui, p, &t_pub("theme_fixed_times"), None, disabled, |ui| {
-                ui.row().items_center().gap(6.0).children(|ui| {
+                ui.row().items_center().gap(6.0).body(|ui| {
                     let c1 = time_hhmm_input(ui, &mut light_time, "07:00", None);
                     ui.text("/").text_color(p.text3);
                     let c2 = time_hhmm_input(ui, &mut dark_time, "19:00", None);

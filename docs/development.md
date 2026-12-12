@@ -1,8 +1,8 @@
 # Development / 开发
 
-CandyKit uses Rust 1.95+ (the workspace `rust-version`), [`cpui 0.2.1`](https://github.com/DEEIX-AI/cpui) for the main window, tray right-click menu, and countdown warning popups, and native Win32 / GDI+ for system integration and the translucent layered lock-key HUD. MSVC runtime code is linked statically; runtime imports are Windows system DLLs only. Supported targets are x64 and x86 MSVC, with Windows 10 1607 / Server 2016 as the API baseline.
+CandyKit uses Rust 1.95+ (the workspace `rust-version`), [`cpui 0.3.0`](https://github.com/DEEIX-AI/cpui) for the main window, tray right-click menu, and countdown warning popups, and native Win32 / GDI+ for system integration and the translucent layered lock-key HUD. MSVC runtime code is linked statically; runtime imports are Windows system DLLs only. Supported targets are x64 and x86 MSVC, with Windows 10 1607 / Server 2016 as the API baseline.
 
-CandyKit 使用 Rust 1.95+（见 workspace `rust-version`），主窗口、托盘右键菜单与倒计时预警浮窗均基于 [`cpui 0.2.1`](https://github.com/DEEIX-AI/cpui) 构建，系统集成与半透明锁定键浮层采用原生 Win32 / GDI+。MSVC 运行库静态链接，运行时仅依赖 Windows 系统 DLL。支持 x64、x86 MSVC，API 基线为 Windows 10 1607 / Server 2016。
+CandyKit 使用 Rust 1.95+（见 workspace `rust-version`），主窗口、托盘右键菜单与倒计时预警浮窗均基于 [`cpui 0.3.0`](https://github.com/DEEIX-AI/cpui) 构建，系统集成与半透明锁定键浮层采用原生 Win32 / GDI+。MSVC 运行库静态链接，运行时仅依赖 Windows 系统 DLL。支持 x64、x86 MSVC，API 基线为 Windows 10 1607 / Server 2016。
 
 ## Layout / 目录
 

@@ -2,7 +2,7 @@
 
 > **版本状态：** CandyKit v3.0 × `cpui` 桌面端设计系统基线（`feat/cpui-v3`）  
 > **目标平台：** Windows 10 1607 / Windows Server 2016 及以上（`x86_64-pc-windows-msvc` / `i686-pc-windows-msvc`）  
-> **UI 栈：** `cpui 0.2.1`（纯 Rust CPU 渲染 + 内置 `Motion` / `cpui-icons` / `FileDialog`）+ 轻量 Win32 系统托盘与分层浮卡  
+> **UI 栈：** `cpui 0.3.0`（纯 Rust CPU 渲染 + 内置 `Motion` / `cpui-icons` / `FileDialog`）+ 轻量 Win32 系统托盘与分层浮卡  
 > **家族对齐：** 视觉性格、色阶与动效语汇承接移动端兄弟产品 `CandyTick`（Mineral Cobalt + L0–L3 纯实底零玻璃）
 
 ---
@@ -13,7 +13,7 @@
    - 运行时仅依赖 Windows 系统 DLL，不引入 WebView2、后台服务、安装器或 UPX。
    - 不内嵌中文字体，直接复用 Windows 系统字体栈（`Segoe UI Variable` / `Segoe UI` / `Microsoft YaHei UI` 与 `Cascadia Mono` / `Consolas`）。
 2. **混合载体职责边界：**
-   - **唯一主窗口（`700 × 496`，最小 `640 × 468`，尺寸与置顶状态记忆存入 `state.json`）：** 由 `cpui::run_in_background` 托管，无系统标题栏（`decorations(false).transparent(false).resizable(true)`），通过 `DwmSetWindowAttribute(DWMWCP_ROUND)` + `DWMWA_BORDER_COLOR` 实现 Win11 原生抗锯齿圆角、真阴影、隐形边缘缩放与流畅高刷拖动；顶栏提供无底框原生置顶图钉开关（未置顶中性灰、已置顶低饱和矿钴蓝，含完整 hover/press 反馈）与 hover 浅红关闭按钮。
+   - **唯一固定尺寸主窗口（`700 × 540`，置顶状态记忆存入 `state.json`）：** 由 `cpui::run_in_background` 托管，无系统标题栏（`decorations(false).transparent(false).resizable(false)`），通过 `DwmSetWindowAttribute(DWMWCP_ROUND)` + `DWMWA_BORDER_COLOR`（Win10 回退 1px `DwmExtendFrameIntoClientArea`）实现原生抗锯齿圆角、真阴影与流畅高刷拖动；顶栏提供无底框原生置顶图钉开关（未置顶中性灰、已置顶低饱和矿钴蓝，含完整 hover/press 反馈）与 hover 浅红关闭按钮。
    - **系统托盘图标（`tray.rs`）与自绘 `cpui` 右键菜单（`ui/tray_menu.rs`）：** 托盘图标保留纯 Win32 `Shell_NotifyIconW`（随 `SystemUsesLightTheme` 热切换资源 ID 3/4）；左键/双击开关唯一主窗；右键弹出 `cpui` 独立无边框非透明圆角浮窗（`Window::named("candykit_tray_menu")`，`DWMWCP_ROUND` + `DWMWA_BORDER_COLOR` + 预同步 `L3` 类背景刷），行间 `2px` 呼吸间距 + `motion = 0` 脆切高亮 + 键盘 `↑/↓/Enter/Esc` 单焦同步，内联展开「限时保持唤醒」采用 `L0` 内凹分组容器，失焦/Esc/点击后立即销毁释放内存。
    - **两级托盘闲置资源回收策略：**
      1. **一级即时回收（0–2s）：** 托盘菜单关闭时立即 `close_window` 销毁其透明 `Layered` DIB 与视图（不驻留隐藏）；主窗隐藏至托盘后即停止绘制并进入 30s 热启动宽限期，2s 后 `cpui` 自动释放 `softbuffer` 帧缓冲。

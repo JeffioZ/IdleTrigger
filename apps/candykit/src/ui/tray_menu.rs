@@ -17,15 +17,16 @@ use crate::ui::state::{TrayMenuPlacement, TrayMenuState};
 use crate::ui::tokens::{
     CandyPalette, FS_CTRL, FS_SUB, R_SM, build_cpui_theme, candy_fonts, candy_locale,
 };
+use crate::ui::widgets::ContainerDynExt;
 use crate::{cfg_map, t_pub};
 
 pub const MENU_W: f32 = 220.0;
 /// Exact height (Win11 borderless):
-/// 4 (top) + 7×28 (196) + 3×5 (15) + 9×2 (18) + 4 (bottom) = 237px.
+/// 4 (top) + 8×28 (224) + 3×5 (15) + 10×2 (20) + 4 (bottom) = 267px.
 /// Every outer edge AND both sides of every separator equal exactly 4px!
-pub const MENU_H_COLLAPSED: f32 = 237.0;
+pub const MENU_H_COLLAPSED: f32 = 267.0;
 /// Expanded adds recessed L0 sub-group (2 gap + 2 border + 6 pad + 4×25 + 3×2 = +116px).
-pub const MENU_H_EXPANDED: f32 = 353.0;
+pub const MENU_H_EXPANDED: f32 = 383.0;
 
 fn menu_height(expanded: bool) -> f32 {
     let base = if expanded {
@@ -113,6 +114,7 @@ enum TrayAction {
     TimedCancel,
     ToggleIdle,
     SwitchTheme,
+    OpenSettings,
     CheckUpdates,
     Exit,
 }
@@ -186,6 +188,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
             disabled: false,
         },
         RowSpec {
+            action: TrayAction::OpenSettings,
+            disabled: false,
+        },
+        RowSpec {
             action: TrayAction::CheckUpdates,
             disabled: false,
         },
@@ -247,7 +253,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
     if !crate::system::is_windows_11() {
         root = root.border(1.0, p.outline);
     }
-    root.children(|ui| {
+    root.body(|ui| {
         let mut cursor = 0usize;
 
         // 0. Open CandyKit
@@ -329,7 +335,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
                 .rounded(8.0)
                 .p(3.0)
                 .gap(2.0)
-                .children(|ui| {
+                .body(|ui| {
                     for (mins, key) in [
                         (30u64, "chip_30m_short"),
                         (60, "chip_1h_short"),
@@ -399,9 +405,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
         }
         cursor += 1;
 
-        menu_sep(ui);
-
-        // Switch to Dark / Light
+        // Switch to Dark / Light (grouped with quick toggles)
         let theme_lbl = t_pub(if dark {
             "tray_switch_light"
         } else {
@@ -424,6 +428,29 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
         }
         if clk {
             triggered = Some(TrayAction::SwitchTheme);
+        }
+        cursor += 1;
+
+        menu_sep(ui);
+
+        // App Settings (opens main window directly to Settings page)
+        let (clk, hov) = menu_row(
+            ui,
+            p,
+            &t_pub("page_settings"),
+            false,
+            false,
+            None,
+            false,
+            false,
+            false,
+            active_idx == Some(cursor),
+        );
+        if hov {
+            hovered_any = Some(cursor);
+        }
+        if clk {
+            triggered = Some(TrayAction::OpenSettings);
         }
         cursor += 1;
 
@@ -515,6 +542,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, menu: &mut TrayMenuState, dark:
             }
             TrayAction::SwitchTheme => {
                 crate::theme::engine::manual_switch();
+                close_now = true;
+            }
+            TrayAction::OpenSettings => {
+                crate::show_settings();
                 close_now = true;
             }
             TrayAction::CheckUpdates => {
@@ -611,7 +642,7 @@ fn apply_tray_window_chrome(ui: &Ui<'_>, dark: bool, take_foreground: bool) {
 
 fn menu_sep(ui: &mut Ui<'_>) {
     // 2px vertical pad + 2px column gap above & below = exact 4px symmetry with outer p(4).
-    ui.row().w_fill().px(6.0).py(2.0).children(|ui| {
+    ui.row().w_fill().px(6.0).py(2.0).body(|ui| {
         ui.separator();
     });
 }
@@ -662,32 +693,28 @@ fn menu_row(
         }
         row = row.active(move |s| s.bg(active_bg));
     }
-    let (_, resp) = row.children_with_response(|ui| {
-        ui.row()
-            .w(Sizing::FILL)
-            .items_center()
-            .gap(6.0)
-            .children(|ui| {
-                ui.row()
-                    .w(14.0)
-                    .h(14.0)
-                    .items_center()
-                    .justify_center()
-                    .children(|ui| {
-                        if checked {
-                            ui.icon(IconName::Check).size(12.0).text_color(p.primary);
-                        }
-                    });
-                let txt = ui
-                    .text(label)
-                    .text_size(if indented { FS_SUB } else { FS_CTRL })
-                    .text_color(fg);
-                if bold {
-                    txt.font_semibold();
-                } else {
-                    txt.font_medium();
-                }
-            });
+    let resp = row.body_with_response(|ui| {
+        ui.row().w(Sizing::FILL).items_center().gap(6.0).body(|ui| {
+            ui.row()
+                .w(14.0)
+                .h(14.0)
+                .items_center()
+                .justify_center()
+                .body(|ui| {
+                    if checked {
+                        ui.icon(IconName::Check).size(12.0).text_color(p.primary);
+                    }
+                });
+            let txt = ui
+                .text(label)
+                .text_size(if indented { FS_SUB } else { FS_CTRL })
+                .text_color(fg);
+            if bold {
+                txt.font_semibold();
+            } else {
+                txt.font_medium();
+            }
+        });
         if let Some(ico) = trail_icon {
             ui.icon(ico).size(12.0).text_color(p.text3);
         }

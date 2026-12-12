@@ -1,5 +1,6 @@
-//! Page 1: Home — two Bento cards (Stay Awake + Day/Night) and the 4-row
-//! More features card. Fits in one compact screen (`668 × 544`) without scroll.
+//! Page 1: Home — Overview header, two Bento dashboard cards (Stay Awake +
+//! Day/Night), and the 4-row More features card. Fits cleanly inside the
+//! fixed `700 × 540` window without scroll.
 //!
 //! Business redlines:
 //! - NEVER re-add the removed Lock / Turn off display / Sleep quick buttons.
@@ -8,10 +9,12 @@
 use cpui::{IconName, Sizing, Ui};
 
 use crate::ui::state::{Page, ToastKind, UiState};
-use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CARD, FS_META, FS_SUB, R_CARD, decel};
+use crate::ui::tokens::{
+    CandyPalette, FS_BODY, FS_CARD, FS_CTRL, FS_META, FS_PAGE, FS_SUB, R_CARD, decel,
+};
 use crate::ui::widgets::{
-    TagTone, animated_icon_badge, chip_button, l1_card, pill_tag, row_divider, row_icon_box,
-    section_label, vertical_row_divider,
+    ContainerDynExt, TagTone, animated_icon_badge, chip_button, draw_solar_micro_bar, l1_card,
+    pill_tag, row_divider, row_icon_box, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -21,19 +24,79 @@ fn fmt_mm_ss(secs: u64) -> String {
     format!("{mins:02}:{rem:02}")
 }
 
+fn local_now_minutes() -> i32 {
+    let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    i32::from(now.wHour) * 60 + i32::from(now.wMinute)
+}
+
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
     let cfg = cfg_map(Clone::clone);
     let power = crate::effective_power_state();
     let timed = crate::timed_nosleep_state();
     let timed_secs = timed.map(|(d, _)| d.as_secs()).unwrap_or(0);
-    if timed_secs > 0 {
-        state.last_timed_secs = timed_secs;
-    }
     let awake = power.awake || cfg.nosleep_enabled || timed.is_some();
     let reduced = state.reduced_motion;
 
+    // ---- Overview Header + Live Power Supply Pill --------------------------
+    let (on_ac, bat_pct) = crate::power_supply_snapshot();
+    let supply_text = match (on_ac, bat_pct) {
+        (true, Some(pct)) => t_args("home_supply_ac_pct", &[&pct.to_string()]),
+        (true, None) => t_pub("home_supply_ac"),
+        (false, Some(pct)) => t_args("home_supply_battery_pct", &[&pct.to_string()]),
+        (false, None) => t_pub("home_supply_ac"),
+    };
+    let supply_dot =
+        if !on_ac && bat_pct.is_some_and(|pct| pct < cfg.nosleep_battery_threshold.max(15)) {
+            p.warning
+        } else {
+            p.success
+        };
+    let mut open_power = false;
+    ui.row()
+        .w_fill()
+        .justify_between()
+        .items_center()
+        .mb(10.0)
+        .body(|ui| {
+            ui.text(t_pub("home_title"))
+                .text_size(FS_PAGE)
+                .font_semibold()
+                .text_color(p.text1);
+            let pill_resp = ui
+                .row()
+                .items_center()
+                .gap(6.0)
+                .px(10.0)
+                .py(4.0)
+                .rounded(99.0)
+                .bg(p.l1)
+                .border(1.0, p.outline)
+                .hover(move |s| s.bg(p.row_hover).border(1.0, p.outline_hover))
+                .active(move |s| s.bg(p.row_active))
+                .body_with_response(|ui| {
+                    ui.container(
+                        cpui::Style::default()
+                            .w(6.0)
+                            .h(6.0)
+                            .rounded(99.0)
+                            .bg(supply_dot),
+                    );
+                    ui.text(&supply_text)
+                        .text_size(FS_SUB)
+                        .font_medium()
+                        .tabular_nums(true)
+                        .text_color(p.text2);
+                });
+            if pill_resp.clicked() {
+                open_power = true;
+            }
+        });
+    if open_power {
+        state.navigate_to(Page::Power, window_h);
+    }
+
     // ---- Top 2-column Bento grid -------------------------------------------
-    ui.grid_cols(2).w_fill().gap(11.0).children(|ui| {
+    ui.grid_cols(2).w_fill().gap(11.0).body(|ui| {
         // ---- Bento 1: Stay Awake -------------------------------------------
         {
             let mut card = ui
@@ -44,23 +107,23 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 .border(1.0, p.outline)
                 .rounded(R_CARD)
                 .px(14.0)
-                .py(13.0)
-                .gap(10.0);
+                .py(12.0)
+                .gap(9.0);
             if !p.dark {
                 card = card.shadow(4.0, 1.0, p.shadow_card);
             }
-            card.children(|ui| {
+            card.body(|ui| {
                 ui.row()
                     .w_fill()
                     .justify_between()
                     .items_center()
                     .gap(8.0)
-                    .children(|ui| {
+                    .body(|ui| {
                         ui.row()
                             .w(Sizing::FILL)
                             .items_center()
                             .gap(10.0)
-                            .children(|ui| {
+                            .body(|ui| {
                                 animated_icon_badge(
                                     ui,
                                     "home_awake",
@@ -70,7 +133,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                     false,
                                     reduced,
                                 );
-                                ui.column().w(Sizing::FILL).gap(1.0).children(|ui| {
+                                ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
                                     ui.text(t_pub("power_nosleep"))
                                         .text_size(FS_CARD)
                                         .font_semibold()
@@ -112,10 +175,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                         }
                     });
 
-                // Timed preset chips (native cpui::Toggle, pure runtime overlay)
+                // Timed preset chips (pure runtime overlay)
                 let timed_tip = t_pub("tip_nosleep_timed_presets");
                 let armed_mins = crate::timed_armed_minutes();
-                ui.row().w_fill().gap(5.0).children(|ui| {
+                ui.row().w_fill().gap(5.0).body(|ui| {
                     for (mins, key) in [
                         (30u64, "chip_30m_short"),
                         (60, "chip_1h_short"),
@@ -138,61 +201,85 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                             } else {
                                 let secs = mins * 60;
                                 state.timed_total_secs = secs;
-                                state.last_timed_secs = secs;
                                 crate::set_timed_nosleep_preset(mins);
                             }
                         }
                     }
                 });
 
-                // Native cpui::Progress inside smooth timed strip
-                let strip_open = timed_secs > 0;
-                let strip_t = ui.animate_with(
-                    "home_timed_strip",
-                    if strip_open { 1.0 } else { 0.0 },
-                    decel(if strip_open { 0.22 } else { 0.17 }, reduced),
-                );
-                let shown_secs = if timed_secs > 0 {
-                    timed_secs
+                ui.spacer();
+                ui.separator();
+
+                // In-place bottom micro-strip: timed countdown progress when active,
+                // otherwise compact power policy summary (zero height jump on toggle).
+                if timed_secs > 0 {
+                    let total = state.timed_total_secs.max(timed_secs).max(1);
+                    let frac = (timed_secs as f64 / total as f64).clamp(0.0, 1.0);
+                    ui.column().w_fill().gap(5.0).body(|ui| {
+                        ui.row()
+                            .w_fill()
+                            .justify_between()
+                            .items_center()
+                            .body(|ui| {
+                                ui.text(t_args("home_timed_left", &[&fmt_mm_ss(timed_secs)]))
+                                    .text_size(FS_META)
+                                    .font_medium()
+                                    .tabular_nums(true)
+                                    .text_color(p.primary_variant);
+                                if ui
+                                    .button(t_pub("menu_nosleep_timed_cancel"))
+                                    .link()
+                                    .small()
+                                    .clicked()
+                                {
+                                    crate::clear_timed_nosleep();
+                                    state.timed_total_secs = 0;
+                                }
+                            });
+                        ui.progress(frac).w_fill();
+                    });
                 } else {
-                    state.last_timed_secs
-                };
-                let total = state.timed_total_secs.max(shown_secs).max(1);
-                let frac = if strip_open {
-                    (shown_secs as f64 / total as f64).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                if strip_t > 0.01 {
-                    ui.column()
-                        .w_fill()
-                        .h(40.0 * strip_t)
-                        .gap(4.0)
-                        .opacity(strip_t)
-                        .overflow_hidden()
-                        .children(|ui| {
-                            ui.row()
-                                .w_fill()
-                                .justify_between()
-                                .items_center()
-                                .children(|ui| {
-                                    ui.text(t_args("home_timed_left", &[&fmt_mm_ss(shown_secs)]))
-                                        .text_size(FS_META)
-                                        .font_medium()
-                                        .tabular_nums(true)
-                                        .text_color(p.primary_variant);
-                                    if ui
-                                        .button(t_pub("menu_nosleep_timed_cancel"))
-                                        .link()
-                                        .small()
-                                        .clicked()
-                                    {
-                                        crate::clear_timed_nosleep();
-                                        state.timed_total_secs = 0;
-                                    }
-                                });
-                            ui.progress(frac).w_fill();
-                        });
+                    let policy_val = t_pub(if cfg.keep_screen_on {
+                        "home_policy_screen_on"
+                    } else {
+                        "home_policy_system_only"
+                    });
+                    let battery_val = if cfg.nosleep_on_battery {
+                        t_args(
+                            "home_battery_threshold",
+                            &[&cfg.nosleep_battery_threshold.to_string()],
+                        )
+                    } else {
+                        t_pub("home_battery_ac_only")
+                    };
+                    ui.column().w_fill().gap(3.0).body(|ui| {
+                        ui.row()
+                            .w_fill()
+                            .justify_between()
+                            .items_center()
+                            .body(|ui| {
+                                ui.text(t_pub("home_policy_label"))
+                                    .text_size(FS_META)
+                                    .text_color(p.text3);
+                                ui.text(&policy_val)
+                                    .text_size(FS_META)
+                                    .font_medium()
+                                    .text_color(p.text2);
+                            });
+                        ui.row()
+                            .w_fill()
+                            .justify_between()
+                            .items_center()
+                            .body(|ui| {
+                                ui.text(t_pub("home_battery_label"))
+                                    .text_size(FS_META)
+                                    .text_color(p.text3);
+                                ui.text(&battery_val)
+                                    .text_size(FS_META)
+                                    .tabular_nums(true)
+                                    .text_color(p.text2);
+                            });
+                    });
                 }
             });
         }
@@ -207,23 +294,23 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 .border(1.0, p.outline)
                 .rounded(R_CARD)
                 .px(14.0)
-                .py(13.0)
-                .gap(10.0);
+                .py(12.0)
+                .gap(9.0);
             if !p.dark {
                 card = card.shadow(4.0, 1.0, p.shadow_card);
             }
-            card.children(|ui| {
+            card.body(|ui| {
                 ui.row()
                     .w_fill()
                     .justify_between()
                     .items_center()
                     .gap(8.0)
-                    .children(|ui| {
+                    .body(|ui| {
                         ui.row()
                             .w(Sizing::FILL)
                             .items_center()
                             .gap(10.0)
-                            .children(|ui| {
+                            .body(|ui| {
                                 let icon = if state.dark {
                                     IconName::Moon
                                 } else {
@@ -238,7 +325,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                                     true,
                                     reduced,
                                 );
-                                ui.column().w(Sizing::FILL).gap(1.0).children(|ui| {
+                                ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
                                     ui.text(t_pub("menu_theme_switch"))
                                         .text_size(FS_CARD)
                                         .font_semibold()
@@ -262,15 +349,12 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                 let snooze_armed = crate::snooze_armed_kind();
                 let snooze_disabled = !cfg.theme_switch_enabled;
                 let snooze_until = crate::theme::engine::snooze_deadline_text();
-                if let Some(ref until) = snooze_until {
-                    state.last_snooze_until = until.clone();
-                }
                 ui.row()
                     .w_fill()
                     .justify_between()
                     .items_center()
                     .gap(6.0)
-                    .children(|ui| {
+                    .body(|ui| {
                         let switch_lbl = t_pub(if state.dark {
                             "btn_switch_light"
                         } else {
@@ -287,7 +371,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                         }
 
                         // Single native disable dim (no parent opacity double-dimming)
-                        ui.row().gap(5.0).children(|ui| {
+                        ui.row().gap(5.0).body(|ui| {
                             for (kind, key) in [(1u8, "chip_snooze_30m"), (2, "chip_1h_short")] {
                                 let active = snooze_until.is_some() && snooze_armed == Some(kind);
                                 if chip_button(
@@ -310,50 +394,121 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
                         });
                     });
 
-                // Symmetric snooze status strip when theme auto-switch is snoozed
-                let snooze_open = cfg.theme_switch_enabled && snooze_until.is_some();
-                let snooze_t = ui.animate_with(
-                    "home_snooze_strip",
-                    if snooze_open { 1.0 } else { 0.0 },
-                    decel(if snooze_open { 0.22 } else { 0.17 }, reduced),
-                );
-                if snooze_t > 0.01 {
-                    let until_str = snooze_until
-                        .as_deref()
-                        .unwrap_or(state.last_snooze_until.as_str());
-                    ui.column()
-                        .w_fill()
-                        .h(28.0 * snooze_t)
-                        .opacity(snooze_t)
-                        .overflow_hidden()
-                        .children(|ui| {
-                            ui.row()
-                                .w_fill()
-                                .justify_between()
-                                .items_center()
-                                .children(|ui| {
-                                    ui.text(t_args("home_snooze_until", &[until_str]))
-                                        .text_size(FS_META)
-                                        .font_medium()
-                                        .tabular_nums(true)
-                                        .text_color(p.primary_variant);
-                                    if ui
-                                        .button(t_pub("btn_cancel_snooze"))
-                                        .link()
-                                        .small()
-                                        .clicked()
-                                    {
-                                        crate::clear_theme_snooze();
-                                    }
-                                });
-                        });
+                ui.spacer();
+                ui.separator();
+
+                // Compute 24h light/dark window for the compact solar micro-bar
+                let is_sunrise = cfg.theme_mode == "sunrise";
+                let (rise_min, set_min) = if is_sunrise {
+                    crate::theme::engine::solar_window(cfg.theme_ip_location_enabled)
+                        .unwrap_or_else(|| {
+                            (
+                                candykit_core::automation::parse_hhmm(&cfg.theme_light_time)
+                                    .unwrap_or(420),
+                                candykit_core::automation::parse_hhmm(&cfg.theme_dark_time)
+                                    .unwrap_or(1140),
+                            )
+                        })
+                } else {
+                    (
+                        candykit_core::automation::parse_hhmm(&cfg.theme_light_time).unwrap_or(420),
+                        candykit_core::automation::parse_hhmm(&cfg.theme_dark_time).unwrap_or(1140),
+                    )
+                };
+                let now_min = local_now_minutes();
+
+                // In-place bottom micro-strip: snooze status + solar bar when snoozed,
+                // otherwise 24h solar progress micro-bar + sunrise/now/sunset ticks.
+                if let Some(ref until_str) = snooze_until
+                    && cfg.theme_switch_enabled
+                {
+                    ui.column().w_fill().gap(5.0).body(|ui| {
+                        ui.row()
+                            .w_fill()
+                            .justify_between()
+                            .items_center()
+                            .body(|ui| {
+                                ui.text(t_args("home_snooze_until", &[until_str]))
+                                    .text_size(FS_META)
+                                    .font_medium()
+                                    .tabular_nums(true)
+                                    .text_color(p.primary_variant);
+                                if ui
+                                    .button(t_pub("btn_cancel_snooze"))
+                                    .link()
+                                    .small()
+                                    .clicked()
+                                {
+                                    crate::clear_theme_snooze();
+                                }
+                            });
+                        draw_solar_micro_bar(ui, p, rise_min, set_min, now_min, reduced);
+                    });
+                } else {
+                    let solar_op = ui.animate_with(
+                        "home_solar_op",
+                        if cfg.theme_switch_enabled { 1.0 } else { 0.54 },
+                        decel(0.15, reduced),
+                    );
+                    let rise_hhmm = format!("{:02}:{:02}", rise_min / 60, rise_min % 60);
+                    let set_hhmm = format!("{:02}:{:02}", set_min / 60, set_min % 60);
+                    let now_hhmm = format!(
+                        "{:02}:{:02}",
+                        (now_min / 60).clamp(0, 23),
+                        (now_min % 60).clamp(0, 59)
+                    );
+                    let rise_lbl = format!(
+                        "{rise_hhmm} {}",
+                        t_pub(if is_sunrise {
+                            "theme_sunrise_short"
+                        } else {
+                            "theme_light_short"
+                        })
+                    );
+                    let set_lbl = format!(
+                        "{set_hhmm} {}",
+                        t_pub(if is_sunrise {
+                            "theme_sunset_short"
+                        } else {
+                            "theme_dark_short"
+                        })
+                    );
+                    let now_lbl = t_args("theme_solar_now", &[&now_hhmm]);
+                    ui.column().w_fill().gap(4.0).opacity(solar_op).body(|ui| {
+                        draw_solar_micro_bar(ui, p, rise_min, set_min, now_min, reduced);
+                        ui.row()
+                            .w_fill()
+                            .justify_between()
+                            .items_center()
+                            .body(|ui| {
+                                ui.text(&rise_lbl)
+                                    .text_size(FS_META)
+                                    .tabular_nums(true)
+                                    .text_color(p.text3);
+                                ui.text(&now_lbl)
+                                    .text_size(FS_META)
+                                    .font_medium()
+                                    .tabular_nums(true)
+                                    .text_color(p.text2);
+                                ui.text(&set_lbl)
+                                    .text_size(FS_META)
+                                    .tabular_nums(true)
+                                    .text_color(p.text3);
+                            });
+                    });
                 }
             });
         }
     });
 
     // ---- Section: More features (4 rows) -----------------------------------
-    section_label(ui, p, &t_pub("section_more_features"));
+    ui.text(t_pub("section_more_features"))
+        .text_size(FS_CTRL)
+        .font_semibold()
+        .text_color(p.text3)
+        .mt(11.0)
+        .mb(6.0)
+        .ml(2.0);
     l1_card(ui, p, |ui| {
         // Row 1: Idle Monitoring
         let (idle_tag, idle_tone) = if let Some(left) = crate::warning::active_seconds_left() {
@@ -561,21 +716,21 @@ fn home_feature_row(
         .pl(3.0)
         .pr(12.0)
         .py(3.0)
-        .children(|ui| {
-            let (_, lead_resp) = ui
+        .body(|ui| {
+            let lead_resp = ui
                 .row()
                 .w(Sizing::FILL)
                 .items_center()
                 .gap(11.0)
                 .px(9.0)
-                .py(6.5)
+                .py(7.5)
                 .rounded(9.0)
                 .hover(move |s| s.bg(p.row_hover))
                 .active(move |s| s.bg(p.row_active))
-                .children_with_response(|ui| {
+                .body_with_response(|ui| {
                     row_icon_box(ui, p, icon);
-                    ui.column().w(Sizing::FILL).gap(1.0).children(|ui| {
-                        ui.row().items_center().gap(7.0).children(|ui| {
+                    ui.column().w(Sizing::FILL).gap(1.0).body(|ui| {
+                        ui.row().items_center().gap(7.0).body(|ui| {
                             ui.text(title)
                                 .text_size(FS_BODY)
                                 .font_medium()

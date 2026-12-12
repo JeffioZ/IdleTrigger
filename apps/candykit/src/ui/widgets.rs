@@ -6,13 +6,102 @@
 use std::hash::Hash;
 
 use cpui::{
-    Align, Color, ColorStop, Date, FillRule, Font, FontWeight, GradientShape, IconName, Key,
-    LineCap, LineJoin, Path, Rect, Side, Sizing, StrokeStyle, Time, Ui,
+    Align, Color, ColorStop, Container, Date, FillRule, Font, FontWeight, GradientShape, IconName,
+    Key, LineCap, LineJoin, Path, Rect, Response, Sheet, Side, Sizing, StrokeStyle, Theme, Time,
+    Ui,
 };
 
 use super::tokens::{
     CandyPalette, FS_BODY, FS_CTRL, FS_META, FS_PAGE, FS_SUB, R_CARD, R_CTRL, R_SHEET_CARD, decel,
 };
+
+/// Single non-generic instantiation of `Container::children` so hundreds of
+/// call-site closures do not each monomorphize `Container::place` + `Ui::nested`.
+#[inline(never)]
+fn place_container<'a>(container: Container<'_, 'a>, body: &mut dyn FnMut(&mut Ui<'a>)) {
+    container.children(|ui| body(ui));
+}
+
+#[inline(never)]
+fn place_container_response<'a>(
+    container: Container<'_, 'a>,
+    body: &mut dyn FnMut(&mut Ui<'a>),
+) -> Response {
+    container.children_with_response(|ui| body(ui)).1
+}
+
+#[inline(never)]
+fn place_sheet<'a>(sheet: Sheet<'_, 'a>, body: &mut dyn FnMut(&mut Ui<'a>)) -> bool {
+    sheet.children(|ui| body(ui)).is_some()
+}
+
+#[inline(never)]
+fn place_with_theme<'a>(ui: &mut Ui<'a>, theme: Theme, body: &mut dyn FnMut(&mut Ui<'a>)) {
+    ui.with_theme(theme, |ui| body(ui));
+}
+
+/// Type-erased `Container::children` / `children_with_response` helpers that
+/// prevent per-closure monomorphization bloat in release binaries.
+pub trait ContainerDynExt<'a>: Sized {
+    fn body(self, f: impl FnOnce(&mut Ui<'a>));
+    fn body_with_response(self, f: impl FnOnce(&mut Ui<'a>)) -> Response;
+}
+
+impl<'a> ContainerDynExt<'a> for Container<'_, 'a> {
+    #[inline]
+    fn body(self, f: impl FnOnce(&mut Ui<'a>)) {
+        let mut slot = Some(f);
+        place_container(self, &mut |ui| {
+            if let Some(f) = slot.take() {
+                f(ui);
+            }
+        });
+    }
+
+    #[inline]
+    fn body_with_response(self, f: impl FnOnce(&mut Ui<'a>)) -> Response {
+        let mut slot = Some(f);
+        place_container_response(self, &mut |ui| {
+            if let Some(f) = slot.take() {
+                f(ui);
+            }
+        })
+    }
+}
+
+/// Type-erased `Sheet::children` helper so drawer sheets share one modal instantiation.
+pub trait SheetDynExt<'a>: Sized {
+    fn body(self, f: impl FnOnce(&mut Ui<'a>)) -> bool;
+}
+
+impl<'a> SheetDynExt<'a> for Sheet<'_, 'a> {
+    #[inline]
+    fn body(self, f: impl FnOnce(&mut Ui<'a>)) -> bool {
+        let mut slot = Some(f);
+        place_sheet(self, &mut |ui| {
+            if let Some(f) = slot.take() {
+                f(ui);
+            }
+        })
+    }
+}
+
+/// Type-erased `Ui::with_theme` helper.
+pub trait UiDynExt<'a> {
+    fn with_theme_body(&mut self, theme: Theme, f: impl FnOnce(&mut Ui<'a>));
+}
+
+impl<'a> UiDynExt<'a> for Ui<'a> {
+    #[inline]
+    fn with_theme_body(&mut self, theme: Theme, f: impl FnOnce(&mut Ui<'a>)) {
+        let mut slot = Some(f);
+        place_with_theme(self, theme, &mut |ui| {
+            if let Some(f) = slot.take() {
+                f(ui);
+            }
+        });
+    }
+}
 
 /// Semantic tone for native `cpui::Badge`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -200,19 +289,84 @@ pub fn draw_solar_timeline(
     }
 }
 
+/// Compact 24-hour solar progress micro-bar (`10px` height) for the Home
+/// Day/Night Bento card, sharing the exact Mineral Cobalt solar gradient and
+/// smoothly animated vertical needle with `draw_solar_timeline`.
+pub fn draw_solar_micro_bar(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    sunrise_min: i32,
+    sunset_min: i32,
+    now_min: i32,
+    reduced_motion: bool,
+) {
+    let pal = *p;
+    let rise_target = (sunrise_min.clamp(0, 1440) as f32) / 1440.0;
+    let set_target = (sunset_min.clamp(0, 1440) as f32) / 1440.0;
+    let now_target = (now_min.clamp(0, 1440) as f32) / 1440.0;
+
+    let motion = decel(0.32, reduced_motion);
+    let rise_frac = ui.animate_with("home_solar_rise", rise_target, motion);
+    let set_frac = ui.animate_with("home_solar_set", set_target, motion);
+    let now_frac = ui.animate_with("home_solar_now", now_target, motion);
+
+    ui.canvas(Sizing::FILL, 10.0).paint(move |painter| {
+        let (w, _h) = painter.size();
+        let bar_y = 2.0;
+        let bar_h = 6.0;
+        let bar_rect = Rect::new(0.0, bar_y, w, bar_h);
+
+        let dawn_l = (rise_frac - 0.04).clamp(0.02, 0.45);
+        let dawn_r = (rise_frac + 0.04).clamp(dawn_l + 0.01, 0.55);
+        let dusk_l = (set_frac - 0.04).clamp(0.45, 0.96);
+        let dusk_r = (set_frac + 0.04).clamp(dusk_l + 0.01, 0.98);
+        let mid = ((dawn_r + dusk_l) * 0.5).clamp(dawn_r + 0.01, dusk_l - 0.01);
+        let stops = [
+            ColorStop::new(pal.solar_night, 0.0),
+            ColorStop::new(pal.solar_night, dawn_l),
+            ColorStop::new(pal.solar_dawn, dawn_r),
+            ColorStop::new(pal.solar_day, mid),
+            ColorStop::new(pal.solar_dawn, dusk_l),
+            ColorStop::new(pal.solar_night, dusk_r),
+            ColorStop::new(pal.solar_night, 1.0),
+        ];
+        painter.fill_gradient(bar_rect, 3.0, GradientShape::Linear(90.0), &stops);
+
+        let nx = (now_frac * w).clamp(3.0, (w - 3.0).max(3.0));
+        painter.rounded(Rect::new(nx - 2.75, 0.0, 5.5, 10.0), 2.75, pal.l1);
+        painter.rounded(Rect::new(nx - 1.25, 0.5, 2.5, 9.0), 1.25, pal.primary);
+    });
+}
+
 /// Page header: 18px SemiBold title on left, optional right slot.
+#[inline]
 pub fn page_header(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
     title: &str,
     right: impl FnOnce(&mut Ui<'_>),
 ) {
+    let mut slot = Some(right);
+    page_header_inner(ui, p, title, &mut |ui| {
+        if let Some(f) = slot.take() {
+            f(ui);
+        }
+    });
+}
+
+#[inline(never)]
+fn page_header_inner(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    title: &str,
+    right: &mut dyn FnMut(&mut Ui<'_>),
+) {
     ui.row()
         .w_fill()
         .justify_between()
         .items_center()
         .mb(12.0)
-        .children(|ui| {
+        .body(|ui| {
             ui.text(title)
                 .text_size(FS_PAGE)
                 .font_semibold()
@@ -244,7 +398,18 @@ pub fn section_label_first(ui: &mut Ui<'_>, p: &CandyPalette, text: &str) {
 }
 
 /// Pure solid `L1` card container with `1px` `Outline` border and `14px` radius.
+#[inline]
 pub fn l1_card(ui: &mut Ui<'_>, p: &CandyPalette, body: impl FnOnce(&mut Ui<'_>)) {
+    let mut slot = Some(body);
+    l1_card_inner(ui, p, &mut |ui| {
+        if let Some(f) = slot.take() {
+            f(ui);
+        }
+    });
+}
+
+#[inline(never)]
+fn l1_card_inner(ui: &mut Ui<'_>, p: &CandyPalette, body: &mut dyn FnMut(&mut Ui<'_>)) {
     let mut c = ui
         .column()
         .w_fill()
@@ -255,12 +420,28 @@ pub fn l1_card(ui: &mut Ui<'_>, p: &CandyPalette, body: impl FnOnce(&mut Ui<'_>)
     if !p.dark {
         c = c.shadow(4.0, 1.0, p.shadow_card);
     }
-    c.children(body);
+    place_container(c, body);
 }
 
 /// Drawer inner `L1` card (`12px` radius, `11px 13px` padding, `10px` gap).
+#[inline]
 pub fn sheet_card(ui: &mut Ui<'_>, p: &CandyPalette, title: &str, body: impl FnOnce(&mut Ui<'_>)) {
-    ui.column().w_fill().gap(6.0).children(|ui| {
+    let mut slot = Some(body);
+    sheet_card_inner(ui, p, title, &mut |ui| {
+        if let Some(f) = slot.take() {
+            f(ui);
+        }
+    });
+}
+
+#[inline(never)]
+fn sheet_card_inner(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    title: &str,
+    body: &mut dyn FnMut(&mut Ui<'_>),
+) {
+    ui.column().w_fill().gap(6.0).body(|ui| {
         if !title.is_empty() {
             ui.text(title)
                 .text_size(FS_META)
@@ -268,21 +449,23 @@ pub fn sheet_card(ui: &mut Ui<'_>, p: &CandyPalette, title: &str, body: impl FnO
                 .text_color(p.text3)
                 .ml(2.0);
         }
-        ui.column()
-            .w_fill()
-            .bg(p.l1)
-            .border(1.0, p.outline)
-            .rounded(R_SHEET_CARD)
-            .px(13.0)
-            .py(11.0)
-            .gap(10.0)
-            .children(body);
+        place_container(
+            ui.column()
+                .w_fill()
+                .bg(p.l1)
+                .border(1.0, p.outline)
+                .rounded(R_SHEET_CARD)
+                .px(13.0)
+                .py(11.0)
+                .gap(10.0),
+            body,
+        );
     });
 }
 
 /// Native `cpui::Separator` inside an `L1` card.
 pub fn row_divider(ui: &mut Ui<'_>, _p: &CandyPalette) {
-    ui.row().w_fill().px(10.0).children(|ui| {
+    ui.row().w_fill().px(10.0).body(|ui| {
         ui.separator();
     });
 }
@@ -295,6 +478,7 @@ pub fn row_divider(ui: &mut Ui<'_>, _p: &CandyPalette) {
 /// Only the static left text column fades smoothly on `disabled`, while the
 /// right-hand control(s) rely on `cpui`'s single native `.disabled(true)` dim
 /// — preventing double-dimming (`0.44 * 0.44 = 19%`)!
+#[inline]
 pub fn setting_row(
     ui: &mut Ui<'_>,
     p: &CandyPalette,
@@ -302,6 +486,23 @@ pub fn setting_row(
     subtitle: Option<&str>,
     disabled: bool,
     right: impl FnOnce(&mut Ui<'_>),
+) {
+    let mut slot = Some(right);
+    setting_row_inner(ui, p, title, subtitle, disabled, &mut |ui| {
+        if let Some(f) = slot.take() {
+            f(ui);
+        }
+    });
+}
+
+#[inline(never)]
+fn setting_row_inner(
+    ui: &mut Ui<'_>,
+    p: &CandyPalette,
+    title: &str,
+    subtitle: Option<&str>,
+    disabled: bool,
+    right: &mut dyn FnMut(&mut Ui<'_>),
 ) {
     let reduced = ui.theme().motion == 0.0;
     let text_op = ui.animate_with(
@@ -316,12 +517,12 @@ pub fn setting_row(
         .gap(12.0)
         .px(12.0)
         .py(10.0)
-        .children(|ui| {
+        .body(|ui| {
             ui.column()
                 .w(Sizing::FILL)
                 .gap(2.0)
                 .opacity(text_op)
-                .children(|ui| {
+                .body(|ui| {
                     ui.text(title)
                         .text_size(FS_BODY)
                         .font_medium()
@@ -339,7 +540,7 @@ pub fn setting_row(
             if disabled {
                 slot = slot.disabled(true);
             }
-            slot.children(right);
+            place_container(slot, right);
         });
 }
 
@@ -388,15 +589,17 @@ pub fn chip_button(
         let mut th = ui.theme();
         th.secondary = p.primary_container;
         th.secondary_foreground = p.on_primary_container;
-        ui.with_theme(th, |ui| {
+        let mut clicked = false;
+        ui.with_theme_body(th, |ui| {
             let mut el = ui.button(label).small().disabled(disabled);
             if let Some(tip) = tip
                 && !tip.is_empty()
             {
                 el = el.tooltip(tip);
             }
-            el.clicked()
-        })
+            clicked = el.clicked();
+        });
+        clicked
     } else {
         let mut el = ui.button(label).outline().small().disabled(disabled);
         if let Some(tip) = tip
@@ -444,7 +647,7 @@ pub fn animated_paused_banner(
         .mb(10.0 * t)
         .opacity(t)
         .overflow_hidden()
-        .children(|ui| {
+        .body(|ui| {
             ui.alert(text);
         });
 }
@@ -476,7 +679,7 @@ pub fn animated_icon_badge(
         .bg(bg)
         .items_center()
         .justify_center()
-        .children(|ui| {
+        .body(|ui| {
             ui.icon(icon).size(16.0).text_color(fg);
         });
 }
@@ -491,7 +694,7 @@ pub fn row_icon_box(ui: &mut Ui<'_>, p: &CandyPalette, icon: IconName) {
         .border(1.0, p.divider)
         .items_center()
         .justify_center()
-        .children(|ui| {
+        .body(|ui| {
             ui.icon(icon).size(14.0).text_color(p.text2);
         });
 }
@@ -563,7 +766,7 @@ pub fn int_input(
     let dec_lbl = locale.decrease;
     let inc_lbl = locale.increase;
 
-    ui.row().items_center().gap(4.0).children(|ui| {
+    ui.row().items_center().gap(4.0).body(|ui| {
         let mut el = ui
             .text_input(&mut buf)
             .small()
@@ -800,15 +1003,18 @@ pub fn ghost_icon_btn(
     if danger && !disabled {
         let mut th = ui.theme();
         th.muted = p.error_bg;
-        ui.with_theme(th, |ui| {
-            ui.button("")
+        let mut clicked = false;
+        ui.with_theme_body(th, |ui| {
+            clicked = ui
+                .button("")
                 .ghost()
                 .small()
                 .icon(icon)
                 .icon_only()
                 .tooltip(tip)
-                .clicked()
-        })
+                .clicked();
+        });
+        clicked
     } else {
         ui.button("")
             .ghost()

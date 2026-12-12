@@ -54,9 +54,12 @@ pub(crate) fn start_classic_toggle(enable: bool) -> Result<(), String> {
     let worker = std::thread::Builder::new()
         .name("explorer-restart".into())
         .spawn(move || {
+            #[cfg(panic = "unwind")]
             let result = std::panic::catch_unwind(menu::restart_explorer)
                 .unwrap_or_else(|_| Err(crate::t_pub("ctx_restart_failed")))
                 .map(|()| enable);
+            #[cfg(not(panic = "unwind"))]
+            let result = menu::restart_explorer().map(|()| enable);
             *crate::runtime::lock(&CLASSIC_RESULT) = Some(result);
             unsafe {
                 let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(

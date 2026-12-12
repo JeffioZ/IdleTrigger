@@ -24,6 +24,7 @@ path = "build_version.rs"
 candykit-core = { workspace = true }
 cpui = { workspace = true }
 serde_json = { workspace = true }
+tracing = { workspace = true }
 windows = { workspace = true }
 windows-core = { workspace = true }
 

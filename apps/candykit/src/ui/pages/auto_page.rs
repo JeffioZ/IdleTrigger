@@ -12,9 +12,10 @@ use crate::automation::rules;
 use crate::ui::state::{AutoDrawer, ConfirmModal, ToastKind, UiState, UndoPayload};
 use crate::ui::tokens::{CandyPalette, FS_BODY, FS_CTRL, FS_SUB, R_SHEET_CARD, decel};
 use crate::ui::widgets::{
-    MenuChoice, TagTone, animated_paused_banner, day_chip, format_cpui_date, ghost_icon_btn,
-    int_input, l1_card, menu_select, page_header, parse_cpui_date, pill_tag, row_divider,
-    sheet_canvas_theme, sheet_card, sheet_inner_theme, time_hhmm_input, vertical_row_divider,
+    ContainerDynExt, MenuChoice, SheetDynExt, TagTone, UiDynExt, animated_paused_banner, day_chip,
+    format_cpui_date, ghost_icon_btn, int_input, l1_card, menu_select, page_header,
+    parse_cpui_date, pill_tag, row_divider, sheet_canvas_theme, sheet_card, sheet_inner_theme,
+    time_hhmm_input, vertical_row_divider,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -67,8 +68,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     if !master_on {
         toolbar = toolbar.disabled(true);
     }
-    toolbar.children(|ui| {
-        ui.row().opacity(text_op).children(|ui| {
+    toolbar.body(|ui| {
+        ui.row().opacity(text_op).body(|ui| {
             ui.text(&next_text)
                 .text_size(FS_CTRL)
                 .tabular_nums(true)
@@ -131,10 +132,10 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     if !master_on {
         list_wrap = list_wrap.disabled(true);
     }
-    list_wrap.children(|ui| {
+    list_wrap.body(|ui| {
         l1_card(ui, p, |ui| {
             if current_rules.is_empty() {
-                ui.column().w_fill().py(24.0).children(|ui| {
+                ui.column().w_fill().py(24.0).body(|ui| {
                     ui.empty(t_pub("automation_empty_title"))
                         .icon(IconName::Clock)
                         .description(t_pub("automation_empty_body"));
@@ -170,8 +171,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     .pl(3.0)
                     .pr(12.0)
                     .py(3.0)
-                    .children(|ui| {
-                        let (_, info_resp) = ui
+                    .body(|ui| {
+                        let info_resp = ui
                             .column()
                             .w(Sizing::FILL)
                             .gap(2.0)
@@ -181,8 +182,8 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .hover(move |s| s.bg(p.row_hover))
                             .active(move |s| s.bg(p.row_active))
                             .opacity(text_op)
-                            .children_with_response(|ui| {
-                                ui.row().items_center().gap(7.0).children(|ui| {
+                            .body_with_response(|ui| {
+                                ui.row().items_center().gap(7.0).body(|ui| {
                                     ui.text(&title)
                                         .text_size(FS_BODY)
                                         .font_medium()
@@ -199,7 +200,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             to_edit = Some(rule.clone());
                         }
 
-                        ui.row().items_center().gap(3.0).children(|ui| {
+                        ui.row().items_center().gap(3.0).body(|ui| {
                             if ghost_icon_btn(
                                 ui,
                                 p,
@@ -220,7 +221,7 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             ) {
                                 to_del = Some(idx);
                             }
-                            ui.row().px(4.0).children(|ui| {
+                            ui.row().px(4.0).body(|ui| {
                                 vertical_row_divider(ui, p);
                             });
                             let mut on = rule.enabled;
@@ -385,13 +386,13 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
 
     let sheet_th = sheet_canvas_theme(ui, p);
     let inner_th = sheet_inner_theme(ui, p);
-    ui.with_theme(sheet_th, |ui| {
+    ui.with_theme_body(sheet_th, |ui| {
         ui.sheet("auto_drawer")
             .side(Side::Right)
             .size(404.0)
-            .children(|ui| {
-                ui.with_theme(inner_th, |ui| {
-                    ui.column().fill().children(|ui| {
+            .body(|ui| {
+                ui.with_theme_body(inner_th, |ui| {
+                    ui.column().fill().body(|ui| {
                         let Some(drawer) = state.auto_drawer.as_mut() else {
                             return;
                         };
@@ -402,8 +403,8 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .justify_between()
                             .items_center()
                             .pb(10.0)
-                            .children(|ui| {
-                                ui.row().items_center().gap(6.0).children(|ui| {
+                            .body(|ui| {
+                                ui.row().items_center().gap(6.0).body(|ui| {
                                     if drawer.picker_open {
                                         if ui
                                             .button("")
@@ -544,10 +545,10 @@ fn render_auto_form(
         .py(12.0)
         .pr(10.0)
         .gap(12.0)
-        .children(|ui| {
+        .body(|ui| {
             // ---- Card 1: Basic Settings ------------------------------------
             sheet_card(ui, p, &t_pub("automation_basics"), |ui| {
-                ui.column().w_fill().gap(4.0).children(|ui| {
+                ui.column().w_fill().gap(4.0).body(|ui| {
                     ui.text(t_pub("automation_name"))
                         .text_size(FS_SUB)
                         .font_medium()
@@ -596,8 +597,8 @@ fn render_auto_form(
                     });
                 }
 
-                ui.grid_cols(2).w_fill().gap(8.0).children(|ui| {
-                    ui.column().w_fill().gap(4.0).children(|ui| {
+                ui.grid_cols(2).w_fill().gap(8.0).body(|ui| {
+                    ui.column().w_fill().gap(4.0).body(|ui| {
                         ui.text(t_pub("automation_action"))
                             .text_size(FS_SUB)
                             .font_medium()
@@ -620,7 +621,7 @@ fn render_auto_form(
                             drawer.error = None;
                         }
                     });
-                    ui.column().w_fill().gap(4.0).children(|ui| {
+                    ui.column().w_fill().gap(4.0).body(|ui| {
                         ui.text(t_pub("automation_trigger"))
                             .text_size(FS_SUB)
                             .font_medium()
@@ -670,12 +671,12 @@ fn render_auto_form(
                             .justify_between()
                             .items_center()
                             .gap(6.0)
-                            .children(|ui| {
+                            .body(|ui| {
                                 ui.text(t_pub("auto_date_time"))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
-                                ui.row().items_center().gap(6.0).children(|ui| {
+                                ui.row().items_center().gap(6.0).body(|ui| {
                                     let mut date_opt = parse_cpui_date(&d.date);
                                     if ui.date_picker(&mut date_opt).w(124.0).changed()
                                         && let Some(dt) = date_opt
@@ -695,7 +696,7 @@ fn render_auto_form(
                             .w_fill()
                             .justify_between()
                             .items_center()
-                            .children(|ui| {
+                            .body(|ui| {
                                 ui.text(t_pub("auto_exec_time_24"))
                                     .text_size(FS_CTRL)
                                     .font_medium()
@@ -711,12 +712,12 @@ fn render_auto_form(
                             .w_fill()
                             .justify_between()
                             .items_center()
-                            .children(|ui| {
+                            .body(|ui| {
                                 ui.text(t_pub("auto_active_window"))
                                     .text_size(FS_CTRL)
                                     .font_medium()
                                     .text_color(p.text1);
-                                ui.row().items_center().gap(6.0).children(|ui| {
+                                ui.row().items_center().gap(6.0).body(|ui| {
                                     time_hhmm_input(ui, &mut d.time, "09:00", None);
                                     ui.text("–").text_color(p.text3);
                                     time_hhmm_input(ui, &mut d.end_time, "18:00", None);
@@ -725,17 +726,17 @@ fn render_auto_form(
                     }
 
                     if is_time_window || is_weekly {
-                        ui.column().w_fill().gap(6.0).children(|ui| {
+                        ui.column().w_fill().gap(6.0).body(|ui| {
                             ui.row()
                                 .w_fill()
                                 .justify_between()
                                 .items_center()
-                                .children(|ui| {
+                                .body(|ui| {
                                     ui.text(t_pub("auto_weekdays"))
                                         .text_size(FS_SUB)
                                         .font_medium()
                                         .text_color(p.text2);
-                                    ui.row().gap(4.0).children(|ui| {
+                                    ui.row().gap(4.0).body(|ui| {
                                         if ui
                                             .button(t_pub("automation_days_workdays"))
                                             .ghost()
@@ -763,7 +764,7 @@ fn render_auto_form(
                                         }
                                     });
                                 });
-                            ui.row().gap(5.0).children(|ui| {
+                            ui.row().gap(5.0).body(|ui| {
                                 for (day_key, lbl_key) in WEEKDAYS {
                                     let on = d.days.iter().any(|x| x == day_key);
                                     if day_chip(ui, day_key, p, &t_pub(lbl_key), on, false) {
@@ -784,7 +785,7 @@ fn render_auto_form(
                             .w_fill()
                             .justify_between()
                             .items_center()
-                            .children(|ui| {
+                            .body(|ui| {
                                 ui.text(t_pub("automation_battery_level"))
                                     .text_size(FS_CTRL)
                                     .font_medium()
@@ -807,7 +808,7 @@ fn render_auto_form(
                             .w_fill()
                             .justify_between()
                             .items_center()
-                            .children(|ui| {
+                            .body(|ui| {
                                 ui.text(t_pub("auto_match_logic"))
                                     .text_size(FS_CTRL)
                                     .font_medium()
@@ -817,35 +818,44 @@ fn render_auto_form(
                                     .w(140.0)
                                     .tooltip(t_pub("tip_process_logic"));
                             });
-                        let proc_text = if d.processes.is_empty() {
-                            t_pub("automation_no_processes")
+                        if d.processes.is_empty() {
+                            ui.row()
+                                .w_fill()
+                                .justify_between()
+                                .items_center()
+                                .gap(8.0)
+                                .body(|ui| {
+                                    ui.text(t_pub("automation_no_processes"))
+                                        .mono()
+                                        .text_size(FS_SUB)
+                                        .text_color(p.text2)
+                                        .w(Sizing::FILL)
+                                        .truncate();
+                                    if ui
+                                        .button(t_pub("automation_choose_processes"))
+                                        .small()
+                                        .clicked()
+                                    {
+                                        want_open_picker = true;
+                                    }
+                                });
                         } else {
-                            d.processes
-                                .iter()
-                                .map(|t| t.executable.as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        };
-                        ui.row()
-                            .w_fill()
-                            .justify_between()
-                            .items_center()
-                            .gap(8.0)
-                            .children(|ui| {
-                                ui.text(&proc_text)
-                                    .mono()
-                                    .text_size(FS_SUB)
-                                    .text_color(p.text2)
-                                    .w(Sizing::FILL)
-                                    .truncate();
-                                if ui
-                                    .button(t_pub("automation_choose_processes"))
-                                    .small()
-                                    .clicked()
-                                {
-                                    want_open_picker = true;
-                                }
-                            });
+                            ui.row()
+                                .w_fill()
+                                .justify_between()
+                                .items_start()
+                                .gap(8.0)
+                                .body(|ui| {
+                                    render_selected_process_chips(ui, &mut d.processes, false);
+                                    if ui
+                                        .button(t_pub("automation_choose_processes"))
+                                        .small()
+                                        .clicked()
+                                    {
+                                        want_open_picker = true;
+                                    }
+                                });
+                        }
                     }
                 });
             }
@@ -859,7 +869,7 @@ fn render_auto_form(
                             .w_fill()
                             .justify_between()
                             .items_center()
-                            .children(|ui| {
+                            .body(|ui| {
                                 ui.text(t_pub("automation_keep_screen"))
                                     .text_size(FS_CTRL)
                                     .font_medium()
@@ -877,7 +887,7 @@ fn render_auto_form(
                             .w_fill()
                             .justify_between()
                             .items_center()
-                            .children(|ui| {
+                            .body(|ui| {
                                 ui.text(t_pub("automation_idle_minutes"))
                                     .text_size(FS_CTRL)
                                     .font_medium()
@@ -900,7 +910,7 @@ fn render_auto_form(
                             .w_fill()
                             .justify_between()
                             .items_center()
-                            .children(|ui| {
+                            .body(|ui| {
                                 ui.text(t_pub("automation_warning_seconds"))
                                     .text_size(FS_CTRL)
                                     .font_medium()
@@ -919,27 +929,18 @@ fn render_auto_form(
 
                         // Optional process guard for scheduled / system-event triggers
                         if !is_proc_trig {
-                            let proc_text = if d.processes.is_empty() {
-                                t_pub("automation_no_processes")
-                            } else {
-                                d.processes
-                                    .iter()
-                                    .map(|t| t.executable.as_str())
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            };
-                            ui.column().w_fill().gap(6.0).children(|ui| {
+                            ui.column().w_fill().gap(6.0).body(|ui| {
                                 ui.row()
                                     .w_fill()
                                     .justify_between()
                                     .items_center()
                                     .gap(8.0)
-                                    .children(|ui| {
+                                    .body(|ui| {
                                         ui.text(t_pub("automation_optional_process"))
                                             .text_size(FS_CTRL)
                                             .font_medium()
                                             .text_color(p.text1);
-                                        ui.row().items_center().gap(4.0).children(|ui| {
+                                        ui.row().items_center().gap(4.0).body(|ui| {
                                             if !d.processes.is_empty()
                                                 && ghost_icon_btn(
                                                     ui,
@@ -963,11 +964,7 @@ fn render_auto_form(
                                         });
                                     });
                                 if !d.processes.is_empty() {
-                                    ui.text(&proc_text)
-                                        .mono()
-                                        .text_size(FS_SUB)
-                                        .text_color(p.text2)
-                                        .truncate();
+                                    render_selected_process_chips(ui, &mut d.processes, true);
                                     let logic_opts: Vec<(String, String)> = rules::logic_keys()
                                         .iter()
                                         .map(|k| ((*k).to_string(), rules::logic_label(k)))
@@ -975,8 +972,11 @@ fn render_auto_form(
                                     if d.process_logic.is_empty() {
                                         d.process_logic = auto::LOGIC_ANY.into();
                                     }
-                                    ui.row().w_fill().justify_between().items_center().children(
-                                        |ui| {
+                                    ui.row()
+                                        .w_fill()
+                                        .justify_between()
+                                        .items_center()
+                                        .body(|ui| {
                                             ui.text(t_pub("auto_match_logic"))
                                                 .text_size(FS_CTRL)
                                                 .font_medium()
@@ -985,8 +985,7 @@ fn render_auto_form(
                                                 .small()
                                                 .w(140.0)
                                                 .tooltip(t_pub("tip_process_logic"));
-                                        },
-                                    );
+                                        });
                                 }
                             });
                         }
@@ -1009,8 +1008,8 @@ fn render_auto_form(
                             .w_fill()
                             .justify_between()
                             .items_center()
-                            .children(|ui| {
-                                ui.row().opacity(blocked_op).children(|ui| {
+                            .body(|ui| {
+                                ui.row().opacity(blocked_op).body(|ui| {
                                     ui.text(t_pub("automation_blocked_policy"))
                                         .text_size(FS_CTRL)
                                         .font_medium()
@@ -1039,14 +1038,14 @@ fn render_auto_form(
                             .w_fill()
                             .justify_between()
                             .items_center()
-                            .children(|ui| {
-                                ui.row().opacity(wait_op).children(|ui| {
+                            .body(|ui| {
+                                ui.row().opacity(wait_op).body(|ui| {
                                     ui.text(t_pub("automation_max_wait"))
                                         .text_size(FS_CTRL)
                                         .font_medium()
                                         .text_color(p.text1);
                                 });
-                                ui.row().disabled(wait_disabled).children(|ui| {
+                                ui.row().disabled(wait_disabled).body(|ui| {
                                     if int_input(
                                         ui,
                                         "auto_max_wait",
@@ -1076,14 +1075,14 @@ fn render_auto_form(
                 .rounded(R_SHEET_CARD)
                 .px(13.0)
                 .py(10.0)
-                .children(|ui| {
+                .body(|ui| {
                     ui.text(preview_text).text_size(FS_SUB).text_color(p.text2);
                 });
         });
 
     // Validation error docked ABOVE the fixed footer so it is always visible!
     if let Some(err) = &drawer.error {
-        ui.column().w_fill().pt(4.0).pb(10.0).children(|ui| {
+        ui.column().w_fill().pt(4.0).pb(10.0).body(|ui| {
             ui.alert(err).danger();
         });
     }
@@ -1097,7 +1096,7 @@ fn render_auto_form(
         .items_center()
         .gap(8.0)
         .pt(10.0)
-        .children(|ui| {
+        .body(|ui| {
             if ui.button(t_pub("common_cancel")).small().clicked() {
                 *close_now = true;
             }
@@ -1109,6 +1108,22 @@ fn render_auto_form(
     if want_open_picker {
         open_inline_picker(drawer);
     }
+}
+
+fn render_selected_process_chips(
+    ui: &mut Ui<'_>,
+    processes: &mut Vec<auto::ProcessTarget>,
+    full_width: bool,
+) {
+    let mut flow = ui.flow().gap(6.0);
+    flow = if full_width {
+        flow.w_fill()
+    } else {
+        flow.w(Sizing::FILL).pt(2.0)
+    };
+    flow.body(|ui| {
+        processes.retain(|target| !ui.badge(&target.executable).closable().closed());
+    });
 }
 
 fn open_inline_picker(drawer: &mut AutoDrawer) {
@@ -1156,7 +1171,7 @@ fn render_inline_process_picker(
         .items_center()
         .gap(6.0)
         .py(10.0)
-        .children(|ui| {
+        .body(|ui| {
             ui.text_input(&mut drawer.picker_query)
                 .small()
                 .w(Sizing::FILL)
@@ -1187,7 +1202,7 @@ fn render_inline_process_picker(
         });
 
     if let Some(err) = &drawer.picker_error {
-        ui.column().w_fill().pb(8.0).children(|ui| {
+        ui.column().w_fill().pb(8.0).body(|ui| {
             ui.alert(err).danger();
         });
     }
@@ -1209,10 +1224,10 @@ fn render_inline_process_picker(
         .h(Sizing::FILL)
         .pb(10.0)
         .pr(10.0)
-        .children(|ui| {
+        .body(|ui| {
             l1_card(ui, p, |ui| {
                 if drawer.picker_loading && drawer.picker_items.is_empty() {
-                    ui.row().w_fill().justify_center().py(24.0).children(|ui| {
+                    ui.row().w_fill().justify_center().py(24.0).body(|ui| {
                         ui.text(t_pub("process_picker_loading"))
                             .text_size(FS_CTRL)
                             .text_color(p.text2);
@@ -1220,7 +1235,7 @@ fn render_inline_process_picker(
                     return;
                 }
                 if filtered.is_empty() {
-                    ui.column().w_fill().py(20.0).children(|ui| {
+                    ui.column().w_fill().py(20.0).body(|ui| {
                         ui.empty(t_pub("process_picker_no_results_title"))
                             .icon(IconName::Search)
                             .description(t_pub("process_picker_no_results_sub"));
@@ -1233,56 +1248,57 @@ fn render_inline_process_picker(
                     }
                     let key = item.target.key();
                     let mut checked = drawer.draft.processes.iter().any(|t| t.key() == key);
-                    let (_, row_resp) = ui.row().w_fill().px(3.0).py(3.0).children(|ui| {
-                        ui.row()
-                            .w_fill()
-                            .h(42.0)
-                            .justify_between()
-                            .items_center()
-                            .gap(8.0)
-                            .px(8.0)
-                            .rounded(9.0)
-                            .hover(move |s| s.bg(p.row_hover))
-                            .active(move |s| s.bg(p.row_active))
-                            .children_with_response(|ui| {
-                                ui.column()
-                                    .w(Sizing::FILL)
-                                    .justify_center()
-                                    .gap(1.0)
-                                    .children(|ui| {
-                                        ui.row().items_center().gap(6.0).children(|ui| {
-                                            ui.text(&item.name)
-                                                .mono()
-                                                .text_size(FS_CTRL)
-                                                .font_medium()
-                                                .text_color(p.text1)
-                                                .truncate();
-                                            if item.count > 0 {
-                                                pill_tag(
-                                                    ui,
-                                                    p,
-                                                    &t_args(
-                                                        "auto_proc_instances",
-                                                        &[&item.count.to_string()],
-                                                    ),
-                                                    TagTone::Neutral,
-                                                );
+                    let mut row_clicked = false;
+                    ui.row().w_fill().px(3.0).py(3.0).body(|ui| {
+                        row_clicked =
+                            ui.row()
+                                .w_fill()
+                                .h(42.0)
+                                .justify_between()
+                                .items_center()
+                                .gap(8.0)
+                                .px(8.0)
+                                .rounded(9.0)
+                                .hover(move |s| s.bg(p.row_hover))
+                                .active(move |s| s.bg(p.row_active))
+                                .body_with_response(|ui| {
+                                    ui.column().w(Sizing::FILL).justify_center().gap(1.0).body(
+                                        |ui| {
+                                            ui.row().items_center().gap(6.0).body(|ui| {
+                                                ui.text(&item.name)
+                                                    .mono()
+                                                    .text_size(FS_CTRL)
+                                                    .font_medium()
+                                                    .text_color(p.text1)
+                                                    .truncate();
+                                                if item.count > 0 {
+                                                    pill_tag(
+                                                        ui,
+                                                        p,
+                                                        &t_args(
+                                                            "auto_proc_instances",
+                                                            &[&item.count.to_string()],
+                                                        ),
+                                                        TagTone::Neutral,
+                                                    );
+                                                }
+                                            });
+                                            if !item.description.is_empty() {
+                                                ui.text(&item.description)
+                                                    .text_size(FS_SUB)
+                                                    .text_color(p.text2)
+                                                    .truncate();
                                             }
-                                        });
-                                        if !item.description.is_empty() {
-                                            ui.text(&item.description)
-                                                .text_size(FS_SUB)
-                                                .text_color(p.text2)
-                                                .truncate();
-                                        }
-                                    });
-                                let cb_changed = ui.checkbox(&mut checked, "").changed();
-                                if cb_changed {
-                                    toggle_draft_proc(drawer, &item.target, checked);
-                                }
-                            })
+                                        },
+                                    );
+                                    let cb_changed = ui.checkbox(&mut checked, "").changed();
+                                    if cb_changed {
+                                        toggle_draft_proc(drawer, &item.target, checked);
+                                    }
+                                })
+                                .clicked();
                     });
-                    if row_resp.clicked() {
+                    if row_clicked {
                         let next = !drawer.draft.processes.iter().any(|t| t.key() == key);
                         toggle_draft_proc(drawer, &item.target, next);
                     }
@@ -1298,8 +1314,8 @@ fn render_inline_process_picker(
         .items_center()
         .gap(8.0)
         .pt(10.0)
-        .children(|ui| {
-            ui.row().items_center().gap(6.0).children(|ui| {
+        .body(|ui| {
+            ui.row().items_center().gap(6.0).body(|ui| {
                 ui.text(t_args("process_picker_selected", &[&sel_count.to_string()]))
                     .text_size(FS_SUB)
                     .tabular_nums(true)
@@ -1314,7 +1330,7 @@ fn render_inline_process_picker(
                     drawer.draft.processes.clear();
                 }
             });
-            ui.row().items_center().gap(8.0).children(|ui| {
+            ui.row().items_center().gap(8.0).body(|ui| {
                 if ui.button(t_pub("common_cancel")).small().clicked() {
                     drawer.draft.processes = drawer.picker_backup.clone();
                     drawer.picker_open = false;

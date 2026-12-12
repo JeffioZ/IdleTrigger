@@ -86,9 +86,9 @@ pub(crate) fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
 }
 
 /// Runs a background-thread body, logging instead of letting the panic kill
-/// the thread silently — the GUI subsystem has no stderr to surface it on,
-/// so an unwrapped panic would just stop the subsystem. Returns `true` when
-/// the body panicked, so one-shot threads can reset their busy flags.
+/// the thread silently under unwind builds. Under `panic = "abort"` release
+/// builds, the panic hook writes `panic.txt` before the process terminates.
+#[cfg(panic = "unwind")]
 pub(crate) fn catch_and_log(name: &str, body: impl FnOnce()) -> bool {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)) {
         Ok(()) => false,
@@ -97,6 +97,13 @@ pub(crate) fn catch_and_log(name: &str, body: impl FnOnce()) -> bool {
             true
         }
     }
+}
+
+#[cfg(not(panic = "unwind"))]
+#[inline]
+pub(crate) fn catch_and_log(_name: &str, body: impl FnOnce()) -> bool {
+    body();
+    false
 }
 
 pub(crate) fn cfg_map<T>(f: impl FnOnce(&config::Config) -> T) -> T {
