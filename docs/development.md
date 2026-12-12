@@ -1,19 +1,19 @@
 # Development / 开发
 
-CandyKit uses Rust 1.95+ (the workspace `rust-version`), [`cpui 0.2.1`](https://github.com/DEEIX-AI/cpui) for the main window and tray right-click menu, and native Win32 / GDI+ for system integration and translucent layered HUD popups. MSVC runtime code is linked statically; runtime imports are Windows system DLLs only. Supported targets are x64 and x86 MSVC, with Windows 10 1607 / Server 2016 as the API baseline.
+CandyKit uses Rust 1.95+ (the workspace `rust-version`), [`cpui 0.2.1`](https://github.com/DEEIX-AI/cpui) for the main window, tray right-click menu, and countdown warning popups, and native Win32 / GDI+ for system integration and the translucent layered lock-key HUD. MSVC runtime code is linked statically; runtime imports are Windows system DLLs only. Supported targets are x64 and x86 MSVC, with Windows 10 1607 / Server 2016 as the API baseline.
 
-CandyKit 使用 Rust 1.95+（见 workspace `rust-version`），主窗口与托盘右键菜单基于 [`cpui 0.2.1`](https://github.com/DEEIX-AI/cpui) 构建，系统集成与半透明桌面浮层采用原生 Win32 / GDI+。MSVC 运行库静态链接，运行时仅依赖 Windows 系统 DLL。支持 x64、x86 MSVC，API 基线为 Windows 10 1607 / Server 2016。
+CandyKit 使用 Rust 1.95+（见 workspace `rust-version`），主窗口、托盘右键菜单与倒计时预警浮窗均基于 [`cpui 0.2.1`](https://github.com/DEEIX-AI/cpui) 构建，系统集成与半透明锁定键浮层采用原生 Win32 / GDI+。MSVC 运行库静态链接，运行时仅依赖 Windows 系统 DLL。支持 x64、x86 MSVC，API 基线为 Windows 10 1607 / Server 2016。
 
 ## Layout / 目录
 
 | Path | Responsibility / 职责 |
 | --- | --- |
 | `apps/candykit/src/main.rs`, `tray.rs`, `messages.rs` | Hidden Win32 message host, tray icon, power state, 50ms UI-thread lock-key polling, and shared window messages / 隐藏消息宿主、托盘图标、电源状态、UI 线程 50ms 锁定键采样与共享窗口消息 |
-| `apps/candykit/src/ui/` | CandyKit v3.0 × `cpui` interface: shell & modals (`mod.rs`), custom opaque rounded tray menu (`tray_menu.rs`), Mineral Cobalt tokens (`tokens.rs`), UI state (`state.rs`), reusable helpers (`widgets.rs`), and 7 pages (`pages/`) / 主窗口壳与弹窗、自定义圆角托盘菜单、矿钴色阶 Token、界面状态、复用组件及 7 个业务页面 |
+| `apps/candykit/src/ui/` | CandyKit v3.0 × `cpui` interface: shell & modals (`mod.rs`), custom opaque rounded tray menu (`tray_menu.rs`), unified non-activating countdown warning cards (`countdown.rs`), Mineral Cobalt tokens (`tokens.rs`), UI state (`state.rs`), reusable helpers (`widgets.rs`), and 7 pages (`pages/`) / 主窗口壳与弹窗、自定义圆角托盘菜单、统一不抢焦点倒计时卡片、矿钴色阶 Token、界面状态、复用组件及 7 个业务页面 |
 | `runtime.rs`, `paths.rs` | Config snapshots, serialized saves/validated reloads, logging, and `%LOCALAPPDATA%\CandyKit` migration (`IdleTrigger` → `CandyKit` & legacy EXE-adjacent) / 配置快照、串行保存与校验重载、日志及 AppData 迁移 |
 | `automation/`, `idle_monitor.rs` | Rule runtime (`mod.rs`), rule pure helpers (`rules.rs`), process snapshot/picker backend (`processes.rs`), and idle clock / 自动任务运行态、规则纯函数、进程采集后端与空闲时钟 |
 | `settings/` | Pure settings model (`model.rs`: idle action list, appearance change tracking) / 纯设置模型与外观变更计算 |
-| `warning.rs`, `popups.rs`, `paint.rs`, `dpi.rs` | Idle-warning countdown, automation action countdown, translucent SDF lock-key HUD (`UpdateLayeredWindow`), and GDI+ anti-aliased rendering / 空闲预警、自动任务倒计时、半透明 SDF 锁定键浮层与 GDI+ 抗锯齿绘制 |
+| `warning.rs`, `popups.rs`, `paint.rs`, `dpi.rs` | Idle/action countdown state machines (rendered by `ui/countdown.rs`), translucent SDF lock-key HUD (`UpdateLayeredWindow`), and GDI+ anti-aliased text rendering / 空闲与自动任务倒计时状态机（由 `ui/countdown.rs` 绘制）、半透明 SDF 锁定键浮层与 GDI+ 抗锯齿文字绘制 |
 | `ctx/` | Current-user registry sync and STA local COM selection host (`menu.rs`), command expansion & execution (`exec.rs`), coordinator (`mod.rs`) / 当前用户注册表同步与 STA COM 选择宿主、命令展开执行 |
 | `theme/`, `display_recovery.rs`, `iplocate.rs`, `gpu_activity.rs`, `display.rs` | Theme detection/scheduling/Win11 DWM repair (`mod.rs`, `engine.rs`, `repair.rs`, `com.rs`, `contrast.rs`, `refresh.rs`), display recovery, and platform detection / 主题检测调度修复、显示拓扑恢复与平台检测 |
 | `appearance.rs`, `background_io.rs` | Wallpaper/pointer application and restore; bounded read-only preparation / 壁纸与指针应用、恢复及限时只读准备 |

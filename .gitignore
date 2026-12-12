@@ -7,6 +7,11 @@
 
 # Self-update staging (when a local build updates itself in place)
 /update/
+CandyKit.exe.old
+CandyKit.exe.new
+CandyKit-*.exe.old
+CandyKit-*.exe.new
+.candykit-update-probe*
 IdleTrigger.exe.old
 IdleTrigger.exe.new
 IdleTrigger-*.exe.old
@@ -24,6 +29,7 @@ IdleTrigger.state.json.corrupt-*
 IdleTrigger.log
 IdleTrigger.log.*
 IdleTrigger-panic.txt
+CandyKit-panic.txt
 config.toml
 config.toml.bak
 state.json
