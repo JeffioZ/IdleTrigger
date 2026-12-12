@@ -122,7 +122,7 @@ pub const LIGHT: CandyPalette = CandyPalette {
     text2: Color::hex(0x4E586B),
     text3: Color::hex(0x616D82),
     outline: Color::hex(0xDCE2EC),
-    outline_hover: Color::hex(0xC0CADB),
+    outline_hover: Color::hex(0xB2BFD4),
     divider: Color::hex(0xE6EBF2),
     dim: Color::hex(0x0B0F19).alpha(0.28),
     success: Color::hex(0x137A55),
