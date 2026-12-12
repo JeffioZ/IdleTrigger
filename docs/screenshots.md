@@ -1,35 +1,13 @@
 # Screenshots / 界面截图
 
-## Control Panel / 控制面板
+CandyKit v3.0 introduces a redesigned native interface built on `cpui` (Mineral Cobalt palette, left navigation rail, slide-over drawers, custom tray menu, and translucent lock-key HUD).
 
-Direct task creation, theme-linked appearance settings, lock-key notices, and the context-menu manager entry.
+CandyKit v3.0 基于 `cpui` 重构了全新原生界面（矿钴色阶、左侧导航栏、右侧滑出抽屉、自定义圆角托盘菜单与半透明锁定键桌面浮层）。
 
-面板集成了快捷新建任务、外观联动、锁定键提示与右键增强入口。
+Fresh v3.0 screenshots (Chinese & English, Light & Dark) will be added here before the v3.0.0 release.
 
-| 简体中文 · 浅色 | 简体中文 · 深色 |
-| --- | --- |
-| ![简体中文浅色面板](images/panel-zh-light.png) | ![简体中文深色面板](images/panel-zh-dark.png) |
-
-| English · Light | English · Dark |
-| --- | --- |
-| ![English light panel](images/panel-en-light.png) | ![English dark panel](images/panel-en-dark.png) |
-
-## Context-Menu Manager / 右键增强管理器
-
-Custom rules and menu options share one dedicated window. Master switch and menu options apply immediately.
-
-自定义规则与菜单选项位于同一独立窗口中，总开关和各项菜单设置均即时生效。
-
-| 简体中文 · 浅色 | 简体中文 · 深色 |
-| --- | --- |
-| ![简体中文浅色右键增强管理器](images/ctx-manager-zh-light.png) | ![简体中文深色右键增强管理器](images/ctx-manager-zh-dark.png) |
-
-| English · Light | English · Dark |
-| --- | --- |
-| ![English light context-menu manager](images/ctx-manager-en-light.png) | ![English dark context-menu manager](images/ctx-manager-en-dark.png) |
+新版 v3.0 实机截图（中英文、深浅色）将在 v3.0.0 正式发布前补充至本页。
 
 ---
-
-<sub>Real application client-area captures (x64, isolated default configuration, 2026-10-11). / 真实应用客户区截图（x64 独立默认配置，2026-10-11）。</sub>
 
 [User Guide (EN)](user-guide.md) · [使用指南（中文）](user-guide.zh-CN.md) · [Documentation / 文档索引](README.md)

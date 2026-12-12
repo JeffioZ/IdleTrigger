@@ -1,83 +1,65 @@
 <div align="center">
 
-<h1>IdleTrigger</h1>
+<h1>CandyKit</h1>
 
-<p><strong>原生 Windows 电源自动化托盘工具，一个 EXE 即可使用。</strong></p>
+<p><strong>轻量级原生 Windows 桌面效率与电源自动化工具，一个 EXE 即可使用。</strong></p>
 
-<p>防止电脑在工作期间自动睡眠，在键鼠真实空闲后执行电源动作，<br>并按时间或进程自动管理电源状态与 Windows 主题。</p>
+<p>防止电脑在工作期间自动睡眠，在键鼠真实空闲后执行电源动作，<br>按日出日落或定时切换 Windows 昼夜主题，按进程/计划/电量运行自动任务，并增强资源管理器右键菜单。</p>
 
 <p>
-  <a href="https://github.com/JeffioZ/IdleTrigger/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/JeffioZ/IdleTrigger?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=37BFF3"></a>
-  <a href="https://github.com/JeffioZ/IdleTrigger/actions/workflows/ci.yml"><img alt="Lint 状态" src="https://img.shields.io/github/actions/workflow/status/JeffioZ/IdleTrigger/ci.yml?branch=master&amp;style=flat&amp;logo=github&amp;label=Lint"></a>
-  <a href="LICENSE"><img alt="MIT 许可证" src="https://img.shields.io/github/license/JeffioZ/IdleTrigger?style=flat&amp;color=7C3AED"></a>
-  <a href="https://github.com/JeffioZ/IdleTrigger/releases"><img alt="累计下载" src="https://img.shields.io/github/downloads/JeffioZ/IdleTrigger/total?style=flat&amp;label=downloads&amp;color=0F9D7A"></a>
+  <a href="https://github.com/JeffioZ/CandyKit/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/JeffioZ/CandyKit?display_name=tag&amp;sort=semver&amp;style=flat&amp;color=2558D4"></a>
+  <a href="https://github.com/JeffioZ/CandyKit/actions/workflows/ci.yml"><img alt="Lint 状态" src="https://img.shields.io/github/actions/workflow/status/JeffioZ/CandyKit/ci.yml?branch=master&amp;style=flat&amp;logo=github&amp;label=Lint"></a>
+  <a href="LICENSE"><img alt="MIT 许可证" src="https://img.shields.io/github/license/JeffioZ/CandyKit?style=flat&amp;color=7C3AED"></a>
+  <a href="https://github.com/JeffioZ/CandyKit/releases"><img alt="累计下载" src="https://img.shields.io/github/downloads/JeffioZ/CandyKit/total?style=flat&amp;label=downloads&amp;color=0F9D7A"></a>
 </p>
 
 <p>
-  <a href="https://github.com/JeffioZ/IdleTrigger/releases/latest/download/IdleTrigger-x64.exe"><img alt="下载适用于 64 位 Windows 的 x64 版本" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-x64-0078D4?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
-  <a href="https://github.com/JeffioZ/IdleTrigger/releases/latest/download/IdleTrigger-x86.exe"><img alt="下载适用于 32 位 Windows 的 x86 版本" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-x86-64748B?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
+  <a href="https://github.com/JeffioZ/CandyKit/releases/latest/download/CandyKit-x64.exe"><img alt="下载适用于 64 位 Windows 的 x64 版本" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-x64-2558D4?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
+  <a href="https://github.com/JeffioZ/CandyKit/releases/latest/download/CandyKit-x86.exe"><img alt="下载适用于 32 位 Windows 的 x86 版本" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-x86-64748B?style=flat&amp;logo=windows11&amp;logoColor=white"></a>
 </p>
 
 <p><a href="README.md">English</a></p>
 
 </div>
 
-## 🪟 原生控制面板
-
-<p align="center"><sub>左键点击托盘图标即可打开。<br>
-原生适配 Windows 深浅色、高分屏缩放与完整键盘导航。</sub></p>
-
-<p align="center"><img src="docs/images/panel-zh-light.png" alt="IdleTrigger 简体中文浅色控制面板" width="420"></p>
-
-<details>
-<summary>更多主题与语言</summary>
-
-| 简体中文深色 | 英文浅色 | 英文深色 |
-| --- | --- | --- |
-| <img src="docs/images/panel-zh-dark.png" alt="IdleTrigger 简体中文深色控制面板" width="260"> | <img src="docs/images/panel-en-light.png" alt="IdleTrigger 英文浅色控制面板" width="260"> | <img src="docs/images/panel-en-dark.png" alt="IdleTrigger 英文深色控制面板" width="260"> |
-
-</details>
-
-左键点击托盘图标可快速开关常用功能；常驻设置请进入“设置”调整。
-
-中英文深浅色面板及右键增强窗口见[界面截图](docs/screenshots.md)。
+> **v3.0 品牌更名说明（原 IdleTrigger）：** 从 IdleTrigger v2.8.0 升级完全无损——首次启动时会自动迁移数据目录（`%LOCALAPPDATA%\IdleTrigger` → `%LOCALAPPDATA%\CandyKit`）、开机自启注册项以及资源管理器右键菜单注册表键。
 
 ## ✨ 核心能力
 
 | | 能力 | 适用场景 |
 | --- | --- | --- |
-| ⚡ | **保持唤醒** | 防止下载、渲染、备份或远程连接期间自动睡眠；支持限时预设，到期自动恢复。 |
-| ⏱️ | **空闲动作** | 键盘、鼠标持续无操作后，自动锁定、睡眠、休眠、关机、重启或关闭显示器。 |
-| 🔁 | **自动任务** | 直接在主面板通过模板新建进程、定时或低电量任务，确认保存后生效。 |
+| ⚡ | **保持唤醒** | 防止下载、渲染、备份或远程连接期间自动睡眠；支持 30 分钟 / 1 小时 / 2 小时限时预设，到期自动恢复。 |
+| ⏱️ | **空闲监测** | 键盘、鼠标持续无操作后，自动锁定、睡眠、休眠、关机、重启或关闭显示器。 |
+| 🌗 | **昼夜主题** | 按固定时间或日出日落切换系统深浅色，内置 24 小时日照时间轴、壁纸与指针联动、临时推迟、全屏暂停及 Win11 主题修复。 |
+| 🔁 | **自动任务** | 按进程、计划、锁屏/解锁、睡眠恢复或低电量自动控制电源与系统动作，提供多组内置模板与抽屉式进程选择器。 |
 | 📂 | **右键增强** | 支持六种路径格式，一次复制全部选中项；可按单选、逐项或整批运行自定义规则（[右键增强指南](docs/user-guide.zh-CN.md#右键增强)）。 |
-| 🌗 | **昼夜主题** | 按固定时间或日出日落切换系统主题，支持壁纸与指针联动、临时推迟及全屏暂停。 |
-| 🔄 | **自动更新** | 支持后台静默检查和手动检查，确认后自动下载、完成 SHA-256 校验并重启更新。 |
+| ⌨️ | **屏幕提示** | 轻量半透明桌面悬浮胶囊，实时提示 Caps / Num / Scroll Lock 状态变化，支持实时预览与全屏隐藏。 |
+| 🔄 | **自动更新** | 支持后台静默检查与手动检查，确认后自动下载、完成 SHA-256 校验并重启更新。 |
 
-IdleTrigger 是免安装的单文件原生 Win32 程序，支持 Windows 10 / Windows Server 2016 及以上系统，无需安装器、服务、WebView、模拟输入或额外运行时。设置以可读的 TOML 文件保存在用户数据文件夹内。
+**原生轻量化设计：** CandyKit 基于 Rust 与 [`cpui`](https://github.com/DEEIX-AI/cpui) 构建，免安装单文件 EXE，仅使用 Windows 系统字体，无需安装器、后台服务、WebView、模拟键鼠或额外运行时。所有配置以可读的 TOML 文件保存在 `%LOCALAPPDATA%\CandyKit`。
 
-> **系统要求：** Windows 10 1607 / Server 2016 及以上（x64 或 x86）。
-> 实际下限为 1607（per-monitor DPI API 要求）；主题标题栏深色在 20H1+ 使用新 DWM 属性，
-> 1809–1909 自动回退旧属性。
+> **系统要求：** Windows 10 1607 / Windows Server 2016 及以上（x64 或 x86）。
 
 ## 🚀 三步开始
 
-1. 大多数电脑下载 **x64**；32 位 Windows 下载 **x86**。
+1. 64 位 Windows 下载 **CandyKit-x64.exe**；32 位 Windows 下载 **CandyKit-x86.exe**。
 2. 将 EXE 放入准备长期保留的可写目录（用于原地自动更新），然后运行。
-3. 左键点击 IdleTrigger 托盘图标，完成常用设置。
+3. **左键点击**托盘图标打开主窗口（支持自由缩放与顶栏图钉置顶），**右键点击**托盘图标进行快捷开关。
 
 ## 📚 文档
 
 | | 说明 |
 | --- | --- |
-| 📖 | [使用指南](docs/user-guide.zh-CN.md)——功能说明、自动任务、右键增强与命令行用法 |
-| 📝 | [配置参考](IdleTrigger.example.toml)——所有 TOML 字段的中英文说明 |
+| 📖 | [使用指南](docs/user-guide.zh-CN.md)——功能说明、自动任务、右键增强、屏幕提示与命令行用法 |
+| 📝 | [配置参考](CandyKit.example.toml)——所有 TOML 字段的中英文说明 |
+| 🎨 | [设计规范](DESIGN.md)——CandyKit v3.0 矿钴色阶、布局与动效体系 |
 | 🛠️ | [开发指南](docs/development.md)——架构说明、构建验证与诊断开关 |
 | 🔒 | [隐私说明](docs/privacy.md)——仅有的两项联网行为，以及留在本机的数据 |
 | 🗂️ | [文档索引](docs/README.md)——全部文档、界面截图与发布清单 |
 
 ## 🤝 致谢
 
-IdleTrigger 使用 [windows-rs](https://crates.io/crates/windows)、[toml_edit](https://crates.io/crates/toml_edit)、[serde](https://crates.io/crates/serde) 等 crate；托盘图标及原生菜单直接使用 `Shell_NotifyIconW` 与 `TrackPopupMenu` 实现。Go 版的托盘代码基于 [getlantern/systray v1.2.2](https://github.com/getlantern/systray) 调整（Apache-2.0 声明保留在 git 历史中）。保持唤醒功能受到 [NoSleep](https://github.com/CHerSun/NoSleep) 启发。Windows 11 主题修复为独立实现，其行为参考了 [Auto Dark Mode 的 DWM 刷新策略](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)。
+CandyKit 使用 [cpui](https://github.com/DEEIX-AI/cpui)、[windows-rs](https://crates.io/crates/windows)、[toml_edit](https://crates.io/crates/toml_edit)、[serde](https://crates.io/crates/serde) 与 [serde_json](https://crates.io/crates/serde_json) 等开源库（完整开源协议清单可在应用内 **设置 → 开源许可** 查看）。保持唤醒功能受 [NoSleep](https://github.com/CHerSun/NoSleep) 启发；Windows 11 主题修复为独立实现，其刷新思路参考了 [Auto Dark Mode 的 DWM 刷新策略](https://github.com/AutoDarkMode/Windows-Auto-Night-Mode/blob/master/AutoDarkModeSvc/Handlers/DwmRefreshHandler.cs)。
 
 ## 📄 许可证
 
