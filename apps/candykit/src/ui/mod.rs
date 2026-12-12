@@ -552,31 +552,32 @@ impl App for CandyKitApp {
             execute_undo(&mut self.state, payload);
         }
 
-        // Synchronized 250ms Decelerate theme palette interpolation (Spec §5)
+        // Synchronized 170ms Decelerate theme palette interpolation
         let theme_t = ui.animate_with(
             "candy_theme_mix",
             if self.state.dark { 1.0 } else { 0.0 },
-            decel(0.25, self.state.reduced_motion),
+            decel(0.17, self.state.reduced_motion),
         );
         self.state.theme_t = theme_t;
         let p = CandyPalette::lerp(&LIGHT, &DARK, theme_t);
 
-        // Crisp Operate-mode directional page entrance (140ms Decelerate, 0.35 -> 1.0, 5px slide)
+        // Crisp Operate-mode directional page entrance (115ms Decelerate, no dark flash)
         let raw_enter = ui.animate_with(
             "candy_page_enter",
             if self.state.page_flip { 1.0 } else { 0.0 },
-            decel(0.14, self.state.reduced_motion),
+            decel(0.115, self.state.reduced_motion),
         );
         let page_enter_t = if self.state.page_flip {
             raw_enter
         } else {
             1.0 - raw_enter
         };
-        let page_opacity = (0.35 + 0.65 * page_enter_t).clamp(0.0, 1.0);
+        let header_opacity = (0.78 + 0.22 * page_enter_t).clamp(0.0, 1.0);
+        let page_opacity = (0.68 + 0.32 * page_enter_t).clamp(0.0, 1.0);
         let page_slide_y = if self.state.reduced_motion {
             0.0
         } else {
-            (1.0 - page_enter_t) * 5.0 * self.state.page_dir
+            (1.0 - page_enter_t) * 3.0 * self.state.page_dir
         };
 
         // ---- Root Layout: Full-Height 68px Left Rail + Main Column ---------
@@ -595,16 +596,46 @@ impl App for CandyKitApp {
             // Native cpui vertical separator between rail and main column
             ui.vertical_separator();
 
-            // Main column: 40px custom draggable topbar + scrollable page canvas
+            // Main column: 40px custom draggable topbar + sticky page header + scrollable body
             ui.column().w(Sizing::FILL).h_fill().bg(p.l0).body(|ui| {
                 render_topbar(ui, &p, &mut self.state);
+
+                // Sticky page header stays anchored while body scrolls
+                ui.column()
+                    .w_fill()
+                    .px(20.0)
+                    .pt(6.0)
+                    .pb(8.0)
+                    .opacity(header_opacity)
+                    .body(|ui| match self.state.page {
+                        Page::Home => pages::home::render_header(ui, &p, &mut self.state, lh),
+                        Page::Power => pages::power::render_header(ui, &p),
+                        Page::Theme => pages::theme_page::render_header(ui, &p, &mut self.state),
+                        Page::Auto => pages::auto_page::render_header(ui, &p, &mut self.state),
+                        Page::Ctx => pages::ctx_page::render_header(ui, &p, &mut self.state),
+                        Page::Hud => pages::hud_page::render_header(ui, &p, &mut self.state),
+                        Page::Settings => pages::settings_page::render_header(ui, &p),
+                    });
+
+                // Subtle 1px divider emerges cleanly only when scrolled
+                let scroll_t = ui.animate_with(
+                    "page_scroll_chrome",
+                    if self.state.page_scrolled { 1.0 } else { 0.0 },
+                    decel(0.12, self.state.reduced_motion),
+                );
+                ui.container(
+                    Style::default()
+                        .w_fill()
+                        .h(1.0)
+                        .bg(p.divider.alpha(scroll_t)),
+                );
 
                 let scroll_resp = ui
                     .scroll()
                     .w_fill()
                     .h(Sizing::FILL)
                     .px(20.0)
-                    .pt(6.0)
+                    .pt(2.0)
                     .pb(16.0)
                     .body_with_response(|ui| {
                         ui.column()
@@ -625,7 +656,10 @@ impl App for CandyKitApp {
                     });
                 if self.state.reset_scroll {
                     self.state.reset_scroll = false;
+                    self.state.page_scrolled = false;
                     ui.set_scroll_offset(&scroll_resp, 0.0);
+                } else {
+                    self.state.page_scrolled = ui.scroll_offset(&scroll_resp) > 2.0;
                 }
             });
         });
@@ -643,7 +677,7 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
     let raw_slide = ui.animate_with(
         "candy_rail_slide",
         if state.rail_flip { 1.0 } else { 0.0 },
-        decel(0.20, state.reduced_motion),
+        decel(0.165, state.reduced_motion),
     );
     let slide_t = if state.rail_flip {
         raw_slide
@@ -691,7 +725,10 @@ fn render_left_rail(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, wind
                     .body_with_response(|ui| {
                         draw_brand_logo(ui, 28.0, state.theme_t);
                     });
-                ui.tooltip_with(&logo_resp, format!("CandyKit v{}", crate::APP_VERSION));
+                ui.tooltip_with(
+                    &logo_resp,
+                    format!("CandyKit v{}", crate::version_with_arch()),
+                );
 
                 let mut next_page: Option<Page> = None;
                 for (page, icon, key) in [
@@ -745,7 +782,7 @@ fn rail_button(
     let t = ui.animate_with(
         ("rail_fg", label),
         if active { 1.0 } else { 0.0 },
-        decel(0.15, reduced_motion),
+        decel(0.14, reduced_motion),
     );
     let fg = p.text2.mix(p.on_primary_container, t);
     let mut btn = ui
@@ -888,6 +925,13 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
             t_pub("btn_restore_default"),
             true,
         ),
+        ConfirmModal::ResetSettings => (
+            t_pub("settings_reset_confirm_title"),
+            t_pub("settings_reset_confirm_body"),
+            t_pub("common_cancel"),
+            t_pub("settings_reset_btn"),
+            true,
+        ),
         ConfirmModal::Win11ClassicToggle(enable) => (
             t_pub("ctx_win11_switch"),
             t_pub(if enable {
@@ -925,6 +969,41 @@ fn render_confirm_dialog(ui: &mut Ui<'_>, state: &mut UiState) {
                     state.toast(ToastKind::Info, t_pub("settings_restore_started"));
                 }
             }
+            ConfirmModal::ResetSettings => match crate::runtime::reset_settings() {
+                Ok(()) => {
+                    crate::clear_timed_nosleep();
+                    state.timed_total_secs = 0;
+                    crate::clear_theme_snooze();
+                    crate::warning::cancel_warning("settings reset");
+                    crate::popups::cancel_action();
+
+                    state.pinned = false;
+                    apply_window_pinned(ui, state);
+                    crate::automation::save_window_pinned(false);
+
+                    let autostart_failed = crate::system::autostart_is_enabled()
+                        && !crate::system::autostart_disable();
+
+                    crate::apply_language("auto");
+                    state.chinese = crate::i18n_is_chinese();
+                    state.locale_dirty = true;
+                    crate::system::unregister_all();
+                    crate::ctx::menu::sync("reset");
+                    crate::refresh_battery();
+                    crate::apply_stay_awake();
+                    crate::refresh_status();
+                    crate::theme::apply_to_all();
+
+                    if autostart_failed {
+                        state.toast(ToastKind::Warning, t_pub("settings_reset_autostart_warn"));
+                    } else {
+                        state.toast(ToastKind::Success, t_pub("settings_reset_done"));
+                    }
+                }
+                Err(err) => {
+                    state.toast(ToastKind::Error, err);
+                }
+            },
             ConfirmModal::Win11ClassicToggle(enable) => {
                 if let Err(err) = crate::ctx::start_classic_toggle(enable) {
                     state.toast(ToastKind::Error, err);

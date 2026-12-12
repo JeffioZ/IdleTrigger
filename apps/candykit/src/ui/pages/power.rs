@@ -12,12 +12,8 @@ use crate::ui::widgets::{
 };
 use crate::{cfg_map, t_pub};
 
-pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
-    let cfg = cfg_map(Clone::clone);
+pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette) {
     let power = crate::effective_power_state();
-    let timed = crate::timed_nosleep_state();
-    let awake = cfg.nosleep_enabled || timed.is_some();
-
     // Only show a pause-reason warning pill here (running states already live
     // in the global topbar badge — avoiding duplicate identical pills).
     let pause_pill = if !power.awake && power.paused {
@@ -35,6 +31,12 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             pill_tag(ui, p, lbl, TagTone::Warning);
         }
     });
+}
+
+pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    let cfg = cfg_map(Clone::clone);
+    let timed = crate::timed_nosleep_state();
+    let awake = cfg.nosleep_enabled || timed.is_some();
 
     // ---- Section 1: Stay Awake ---------------------------------------------
     section_label_first(ui, p, &t_pub("settings_power_title"));

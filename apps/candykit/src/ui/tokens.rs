@@ -188,8 +188,8 @@ pub fn decel(seconds: f32, reduced_motion: bool) -> Motion {
 }
 
 /// Maps CandyKit v3.0 tokens directly onto `cpui::Theme`.
-/// `motion = 0.15` aligns built-in widgets (`Switch`/`Segmented`/`Hover` = 150ms,
-/// `Sheet`/`Dialog`/`Collapsible` = 250ms, theme fade = 300ms) with Spec §5.
+/// `motion = 0.12` keeps built-in hover/switch crisp (120ms) and reveals
+/// (`Segmented`/`Sheet`/`Dialog`/`Collapsible` = `motion * 5/3` = 200ms) snappy.
 pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
     let p = palette(dark);
     let base = if dark { Theme::dark() } else { Theme::light() };
@@ -268,7 +268,7 @@ pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
         control_height_lg: 36.0,
         row_height: 28.0,
         spacing: 8.0,
-        motion: if reduced_motion { 0.0 } else { 0.15 },
+        motion: if reduced_motion { 0.0 } else { 0.12 },
         disabled_opacity: 0.44,
         ..base
     }

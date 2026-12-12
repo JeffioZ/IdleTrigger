@@ -29,15 +29,8 @@ fn local_now_minutes() -> i32 {
     i32::from(now.wHour) * 60 + i32::from(now.wMinute)
 }
 
-pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
-    let cfg = cfg_map(Clone::clone);
-    let power = crate::effective_power_state();
-    let timed = crate::timed_nosleep_state();
-    let timed_secs = timed.map(|(d, _)| d.as_secs()).unwrap_or(0);
-    let awake = power.awake || cfg.nosleep_enabled || timed.is_some();
-    let reduced = state.reduced_motion;
-
-    // ---- Overview Header + Live Power Supply Pill --------------------------
+pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
+    let threshold = cfg_map(|c| c.nosleep_battery_threshold);
     let (on_ac, bat_pct) = crate::power_supply_snapshot();
     let supply_text = match (on_ac, bat_pct) {
         (true, Some(pct)) => t_args("home_supply_ac_pct", &[&pct.to_string()]),
@@ -45,18 +38,16 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
         (false, Some(pct)) => t_args("home_supply_battery_pct", &[&pct.to_string()]),
         (false, None) => t_pub("home_supply_ac"),
     };
-    let supply_dot =
-        if !on_ac && bat_pct.is_some_and(|pct| pct < cfg.nosleep_battery_threshold.max(15)) {
-            p.warning
-        } else {
-            p.success
-        };
+    let supply_dot = if !on_ac && bat_pct.is_some_and(|pct| pct < threshold.max(15)) {
+        p.warning
+    } else {
+        p.success
+    };
     let mut open_power = false;
     ui.row()
         .w_fill()
         .justify_between()
         .items_center()
-        .mb(10.0)
         .body(|ui| {
             ui.text(t_pub("home_title"))
                 .text_size(FS_PAGE)
@@ -94,6 +85,15 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: 
     if open_power {
         state.navigate_to(Page::Power, window_h);
     }
+}
+
+pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
+    let cfg = cfg_map(Clone::clone);
+    let power = crate::effective_power_state();
+    let timed = crate::timed_nosleep_state();
+    let timed_secs = timed.map(|(d, _)| d.as_secs()).unwrap_or(0);
+    let awake = power.awake || cfg.nosleep_enabled || timed.is_some();
+    let reduced = state.reduced_motion;
 
     // ---- Top 2-column Bento grid -------------------------------------------
     ui.grid_cols(2).w_fill().gap(11.0).body(|ui| {

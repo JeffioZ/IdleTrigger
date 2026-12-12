@@ -29,21 +29,103 @@ const WEEKDAYS: [(&str, &str); 7] = [
     ("sun", "automation_day_sun"),
 ];
 
+pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    let master_on = cfg_map(|c| c.automation_enabled);
+    let next_text = match crate::automation::next_scheduled() {
+        Some(next) => t_args("automation_next_format", &[&next]),
+        None => t_pub("automation_no_upcoming"),
+    };
+    let text_op = ui.animate_with(
+        "auto_header_op",
+        if master_on { 1.0 } else { 0.54 },
+        decel(0.15, state.reduced_motion),
+    );
+
+    ui.column().w_fill().gap(10.0).body(|ui| {
+        // ---- Top header: Title + Master switch -----------------------------
+        page_header(ui, p, &t_pub("page_auto"), |ui| {
+            let mut on = master_on;
+            if ui.switch(&mut on, "").changed() {
+                if let Err(err) = crate::edit_config(|c| c.automation_enabled = on) {
+                    state.toast(ToastKind::Error, err);
+                } else {
+                    crate::apply_stay_awake();
+                    crate::refresh_status();
+                }
+            }
+        });
+
+        // ---- Sub-toolbar: Next scheduled + 8-template New Task dropdown ----
+        let mut toolbar = ui.row().w_fill().justify_between().items_center();
+        if !master_on {
+            toolbar = toolbar.disabled(true);
+        }
+        toolbar.body(|ui| {
+            ui.row().opacity(text_op).body(|ui| {
+                ui.text(&next_text)
+                    .text_size(FS_CTRL)
+                    .tabular_nums(true)
+                    .text_color(p.text2);
+            });
+
+            let btn = ui
+                .button(t_pub("auto_new_task"))
+                .primary()
+                .small()
+                .icon(IconName::Plus)
+                .icon_end(IconName::ChevronDown)
+                .response();
+            ui.dropdown_menu(&btn)
+                .side(Side::Bottom)
+                .align(Align::End)
+                .children(|ui| {
+                    // Group 1: Blank starting point
+                    if ui.menu_item(t_pub("automation_template_blank")).clicked() {
+                        state.open_auto_drawer(None, rules::default_rule());
+                    }
+                    ui.menu_separator();
+                    // Group 2: Stay Awake state rules
+                    for (idx, key) in [
+                        (0usize, "automation_template_process_awake"),
+                        (2, "automation_template_work_awake"),
+                    ] {
+                        if ui.menu_item(t_pub(key)).clicked() {
+                            state.open_auto_drawer(None, rules::template_rule(idx));
+                        }
+                    }
+                    ui.menu_separator();
+                    // Group 3: Scheduled & battery power rules
+                    for (idx, key) in [
+                        (1usize, "automation_template_night_shutdown"),
+                        (3, "automation_template_low_battery"),
+                    ] {
+                        if ui.menu_item(t_pub(key)).clicked() {
+                            state.open_auto_drawer(None, rules::template_rule(idx));
+                        }
+                    }
+                    ui.menu_separator();
+                    // Group 4: Quick one-shot countdowns (lightest -> heaviest)
+                    for (idx, key) in [
+                        (6usize, "automation_template_sleep_30"),
+                        (4, "automation_template_shutdown_30"),
+                        (5, "automation_template_shutdown_60"),
+                    ] {
+                        if ui.menu_item(t_pub(key)).clicked() {
+                            state.open_auto_drawer(None, rules::template_rule(idx));
+                        }
+                    }
+                });
+        });
+    });
+}
+
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let master_on = cfg_map(|c| c.automation_enabled);
-
-    // ---- Top header: Title + Master switch ---------------------------------
-    page_header(ui, p, &t_pub("page_auto"), |ui| {
-        let mut on = master_on;
-        if ui.switch(&mut on, "").changed() {
-            if let Err(err) = crate::edit_config(|c| c.automation_enabled = on) {
-                state.toast(ToastKind::Error, err);
-            } else {
-                crate::apply_stay_awake();
-                crate::refresh_status();
-            }
-        }
-    });
+    let text_op = ui.animate_with(
+        "auto_group_op",
+        if master_on { 1.0 } else { 0.54 },
+        decel(0.15, state.reduced_motion),
+    );
 
     animated_paused_banner(
         ui,
@@ -53,77 +135,6 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         &t_pub("automation_manager_paused"),
         state.reduced_motion,
     );
-
-    // ---- Sub-toolbar: Next scheduled + 8-template New Task dropdown --------
-    let next_text = match crate::automation::next_scheduled() {
-        Some(next) => t_args("automation_next_format", &[&next]),
-        None => t_pub("automation_no_upcoming"),
-    };
-    let text_op = ui.animate_with(
-        "auto_group_op",
-        if master_on { 1.0 } else { 0.54 },
-        decel(0.15, state.reduced_motion),
-    );
-    let mut toolbar = ui.row().w_fill().justify_between().items_center().mb(12.0);
-    if !master_on {
-        toolbar = toolbar.disabled(true);
-    }
-    toolbar.body(|ui| {
-        ui.row().opacity(text_op).body(|ui| {
-            ui.text(&next_text)
-                .text_size(FS_CTRL)
-                .tabular_nums(true)
-                .text_color(p.text2);
-        });
-
-        let btn = ui
-            .button(t_pub("auto_new_task"))
-            .primary()
-            .small()
-            .icon(IconName::Plus)
-            .icon_end(IconName::ChevronDown)
-            .response();
-        ui.dropdown_menu(&btn)
-            .side(Side::Bottom)
-            .align(Align::End)
-            .children(|ui| {
-                // Group 1: Blank starting point
-                if ui.menu_item(t_pub("automation_template_blank")).clicked() {
-                    state.open_auto_drawer(None, rules::default_rule());
-                }
-                ui.menu_separator();
-                // Group 2: Stay Awake state rules
-                for (idx, key) in [
-                    (0usize, "automation_template_process_awake"),
-                    (2, "automation_template_work_awake"),
-                ] {
-                    if ui.menu_item(t_pub(key)).clicked() {
-                        state.open_auto_drawer(None, rules::template_rule(idx));
-                    }
-                }
-                ui.menu_separator();
-                // Group 3: Scheduled & battery power rules
-                for (idx, key) in [
-                    (1usize, "automation_template_night_shutdown"),
-                    (3, "automation_template_low_battery"),
-                ] {
-                    if ui.menu_item(t_pub(key)).clicked() {
-                        state.open_auto_drawer(None, rules::template_rule(idx));
-                    }
-                }
-                ui.menu_separator();
-                // Group 4: Quick one-shot countdowns (lightest -> heaviest)
-                for (idx, key) in [
-                    (6usize, "automation_template_sleep_30"),
-                    (4, "automation_template_shutdown_30"),
-                    (5, "automation_template_shutdown_60"),
-                ] {
-                    if ui.menu_item(t_pub(key)).clicked() {
-                        state.open_auto_drawer(None, rules::template_rule(idx));
-                    }
-                }
-            });
-    });
 
     // ---- Task list card ----------------------------------------------------
     let current_rules = crate::runtime::lock(&crate::automation::RULES).clone();
@@ -765,9 +776,10 @@ fn render_auto_form(
                                     });
                                 });
                             ui.row().gap(5.0).body(|ui| {
+                                let reduced = ui.theme().motion == 0.0;
                                 for (day_key, lbl_key) in WEEKDAYS {
                                     let on = d.days.iter().any(|x| x == day_key);
-                                    if day_chip(ui, day_key, p, &t_pub(lbl_key), on, false) {
+                                    if day_chip(ui, day_key, p, &t_pub(lbl_key), on, reduced) {
                                         if on {
                                             d.days.retain(|x| x != day_key);
                                         } else {

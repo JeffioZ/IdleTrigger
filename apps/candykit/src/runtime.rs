@@ -303,6 +303,67 @@ pub(crate) fn edit_config(edit: impl FnOnce(&mut config::Config)) -> Result<(), 
     })
 }
 
+/// Resets global preferences in `config.toml` back to `Config::default()`,
+/// preserving `[[automation_rules]]`, `[[ctx_rules]]`, comments, appearance
+/// restore snapshots, and the Win11 classic-menu intent flag. Also works as a
+/// one-click recovery path when `CONFIG_LOAD_FAILED` is active (backing up the
+/// broken file to `.bak` and rebuilding from the embedded template).
+pub(crate) fn reset_settings() -> Result<(), String> {
+    let writer = lock(&CONFIG_WRITER);
+    let path = lock(&CONFIG_PATH)
+        .clone()
+        .ok_or_else(|| crate::t_pub("config_unavailable"))?;
+    let load_failed = CONFIG_LOAD_FAILED.load(Ordering::SeqCst);
+    if !load_failed {
+        let source = match std::fs::read_to_string(&path) {
+            Ok(text) => Some(text),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(err) => return Err(err.to_string()),
+        };
+        if source.is_some() && source != *lock(&CONFIG_SOURCE) {
+            let mut message = crate::t_pub("settings_save_conflict");
+            if let Some(reason) = lock(&LAST_RELOAD_ERROR).clone() {
+                message.push('\n');
+                message.push_str(&reason);
+            }
+            return Err(message);
+        }
+    }
+
+    let mut defaults = config::Config::default();
+    let mut doc = if load_failed {
+        config::template_document()
+    } else {
+        if let Some(current) = lock(&CONFIG).as_ref() {
+            // Keep baseline appearance snapshots so "Restore default appearance"
+            // remains functional, and leave Win11 classic-menu intent untouched
+            // (reset never restarts Explorer behind the user's back).
+            defaults.theme_restore_wallpaper = current.theme_restore_wallpaper.clone();
+            defaults.theme_restore_cursor = current.theme_restore_cursor.clone();
+            defaults.ctx_win11_classic = current.ctx_win11_classic;
+        }
+        lock(&CONFIG_DOC)
+            .clone()
+            .unwrap_or_else(config::template_document)
+    };
+
+    config::save(&path, &mut doc, &defaults)
+        .map_err(|e| crate::t_args("msg_config_save_failed", &[&e.to_string()]))?;
+    *lock(&CONFIG_SOURCE) = Some(doc.to_string());
+    *lock(&CONFIG) = Some(defaults);
+    *lock(&CONFIG_DOC) = Some(doc);
+    *lock(&LAST_RELOAD_ERROR) = None;
+    CONFIG_LOAD_FAILED.store(false, Ordering::SeqCst);
+    CTX_SYNC_BLOCKED.store(false, Ordering::SeqCst);
+    crate::automation::reload_rules();
+    crate::ctx::exec::reload_rules();
+    drop(writer);
+    crate::theme::engine::wake();
+    sync_logging();
+    log_line("settings reset to defaults");
+    Ok(())
+}
+
 pub(crate) fn save_automation_rules(
     base: &[candykit_core::automation::Rule],
     rules: &[candykit_core::automation::Rule],

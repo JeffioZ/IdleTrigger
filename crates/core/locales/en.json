@@ -540,7 +540,6 @@
   "settings_github_repo": "GitHub Repository",
   "settings_licenses": "Open-Source Licenses",
   "settings_licenses_sub": "App license and third-party libraries",
-  "settings_licenses_count": "%d libraries",
   "licenses_title": "Open-Source Licenses",
   "licenses_self_sub": "MIT License · Lightweight Windows desktop utility",
   "licenses_core_group": "Core Dependencies",
@@ -587,5 +586,12 @@
   "home_policy_system_only": "System only",
   "home_battery_label": "Battery",
   "home_battery_threshold": "Allowed ≥ %d%%",
-  "home_battery_ac_only": "AC power only"
+  "home_battery_ac_only": "AC power only",
+  "settings_reset_title": "Reset to defaults",
+  "settings_reset_sub": "Restore default preferences; keeps your custom rules",
+  "settings_reset_btn": "Reset",
+  "settings_reset_confirm_title": "Reset to default settings?",
+  "settings_reset_confirm_body": "Restore default settings, unpin the window, and disable auto-start.\n\nYour automation tasks, custom context-menu rules, appearance backup, and Win11 classic menu are kept. The current config is backed up as .bak first.",
+  "settings_reset_done": "Settings restored to defaults",
+  "settings_reset_autostart_warn": "Settings restored, but failed to turn off auto-start"
 }

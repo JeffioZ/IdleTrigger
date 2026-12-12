@@ -86,6 +86,7 @@ pub struct UpdateModal {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ConfirmModal {
     RestoreDefaultAppearance,
+    ResetSettings,
     Win11ClassicToggle(bool),
     DiscardAutoDrawer,
     DiscardCtxDrawer,
@@ -267,11 +268,17 @@ pub struct UiState {
     pub locale_dirty: bool,
     /// Animated light→dark blend progress (`0.0 = Light`, `1.0 = Dark`) for this frame.
     pub theme_t: f32,
-    /// Directional page entrance animation state (`180ms Decelerate`).
+    /// Directional page entrance animation state (`115ms Decelerate`).
     pub page_flip: bool,
     pub page_dir: f32,
+    /// Sub-tab cross-fade flip toggles for Theme and Context Menu pages.
+    pub theme_tab_flip: bool,
+    pub ctx_tab_flip: bool,
     /// Latched on `navigate_to` so the page canvas resets scroll offset to 0.
     pub reset_scroll: bool,
+    /// True when the active page's scroll container is scrolled past the top,
+    /// driving the sticky-header divider and top fade scrim.
+    pub page_scrolled: bool,
     /// Left-rail sliding indicator state (`200ms Decelerate`).
     pub rail_from_y: f32,
     pub rail_to_y: f32,
@@ -325,7 +332,10 @@ impl UiState {
             theme_t: if dark { 1.0 } else { 0.0 },
             page_flip: false,
             page_dir: 1.0,
+            theme_tab_flip: false,
+            ctx_tab_flip: false,
             reset_scroll: false,
+            page_scrolled: false,
             rail_from_y: initial_rail_y,
             rail_to_y: initial_rail_y,
             rail_shown_y: initial_rail_y,
@@ -365,6 +375,7 @@ impl UiState {
         self.page = next;
         self.page_flip = !self.page_flip;
         self.reset_scroll = true;
+        self.page_scrolled = false;
         self.rail_from_y = self.rail_shown_y;
         self.rail_to_y = Self::rail_y_for(next, window_h);
         self.rail_flip = !self.rail_flip;

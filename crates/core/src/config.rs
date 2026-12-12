@@ -139,7 +139,7 @@ impl Config {
             self.idle_action.as_str(),
             "sleep" | "hibernate" | "shutdown" | "lock" | "restart" | "screen_off" | "logoff"
         ) {
-            self.idle_action = "lock".into();
+            self.idle_action = "sleep".into();
         }
         self.idle_timeout_minutes = self
             .idle_timeout_minutes
@@ -257,7 +257,7 @@ pub fn load(path: &Path) -> Loaded {
     }
 }
 
-fn template_document() -> toml_edit::DocumentMut {
+pub fn template_document() -> toml_edit::DocumentMut {
     crate::lz4::decompress_utf8(TEMPLATE_LZ4, TEMPLATE_LEN)
         .parse::<toml_edit::DocumentMut>()
         .expect("embedded template must parse")

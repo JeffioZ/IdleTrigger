@@ -540,7 +540,6 @@
   "settings_github_repo": "GitHub 仓库",
   "settings_licenses": "开源许可",
   "settings_licenses_sub": "本应用协议与第三方开源依赖",
-  "settings_licenses_count": "%d 项依赖",
   "licenses_title": "开源许可",
   "licenses_self_sub": "MIT 协议 · 轻量级 Windows 桌面效率工具",
   "licenses_core_group": "核心开源依赖",
@@ -587,5 +586,12 @@
   "home_policy_system_only": "仅阻止睡眠",
   "home_battery_label": "电池保护",
   "home_battery_threshold": "电量 ≥ %d%% 允许",
-  "home_battery_ac_only": "仅交流供电"
+  "home_battery_ac_only": "仅交流供电",
+  "settings_reset_title": "恢复默认设置",
+  "settings_reset_sub": "还原所有偏好设置，保留自动任务与自定义右键规则",
+  "settings_reset_btn": "恢复默认",
+  "settings_reset_confirm_title": "恢复默认设置",
+  "settings_reset_confirm_body": "还原所有默认设置，并取消窗口置顶、关闭开机自启。\n\n自动任务、自定义右键规则、原外观备份和 Win11 经典右键菜单都会保留；原配置会先备份为 .bak 文件。",
+  "settings_reset_done": "已恢复默认设置",
+  "settings_reset_autostart_warn": "已恢复默认设置，但开机自启未能关闭"
 }

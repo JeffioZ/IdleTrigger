@@ -20,7 +20,7 @@ use crate::ui::tokens::{
 use crate::ui::widgets::ContainerDynExt;
 use crate::{cfg_map, t_pub};
 
-pub const MENU_W: f32 = 220.0;
+pub const MENU_W: f32 = 188.0;
 /// Exact height (Win11 borderless):
 /// 4 (top) + 8×28 (224) + 3×5 (15) + 10×2 (20) + 4 (bottom) = 267px.
 /// Every outer edge AND both sides of every separator equal exactly 4px!

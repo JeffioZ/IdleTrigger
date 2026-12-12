@@ -5,7 +5,7 @@
 use cpui::{IconName, Side, Sizing, Ui};
 
 use crate::selfupdate::Phase;
-use crate::ui::state::{ToastKind, UiState};
+use crate::ui::state::{ConfirmModal, ToastKind, UiState};
 use crate::ui::tokens::{CandyPalette, FS_BODY, FS_META, FS_SUB};
 use crate::ui::widgets::{
     ContainerDynExt, SheetDynExt, TagTone, UiDynExt, draw_brand_logo, ghost_icon_btn, l1_card,
@@ -99,10 +99,12 @@ const CORE_DEPS: &[OpenSourceDep] = &[
     },
 ];
 
+pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette) {
+    page_header(ui, p, &t_pub("page_settings"), |_| {});
+}
+
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = cfg_map(Clone::clone);
-
-    page_header(ui, p, &t_pub("page_settings"), |_| {});
 
     // ---- Section 1: General (pure text-first alignment, no stray icons) ----
     section_label_first(ui, p, &t_pub("settings_app_general_group"));
@@ -225,6 +227,26 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         {
             open_shell_target(&dir.to_string_lossy());
         }
+
+        row_divider(ui, p);
+        // Reset preferences to defaults (preserves automation & custom ctx rules)
+        setting_row(
+            ui,
+            p,
+            &t_pub("settings_reset_title"),
+            Some(&t_pub("settings_reset_sub")),
+            false,
+            |ui| {
+                if ui
+                    .button(t_pub("settings_reset_btn"))
+                    .outline()
+                    .small()
+                    .clicked()
+                {
+                    state.open_confirm(ConfirmModal::ResetSettings);
+                }
+            },
+        );
     });
 
     // ---- Section 2: About & Updates (unified Candy-family card) ------------
@@ -297,27 +319,26 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         }
 
         row_divider(ui, p);
-        let deps_count = t_args("settings_licenses_count", &[&CORE_DEPS.len().to_string()]);
         if settings_nav_row(
             ui,
             p,
             &t_pub("settings_licenses"),
             &t_pub("settings_licenses_sub"),
-            Some(&deps_count),
+            None,
             IconName::ChevronRight,
         ) {
             state.open_licenses_drawer();
         }
     });
 
-    // ---- Quiet Brand Colophon (20px above = 20px below via main scroll pb(20))
+    // ---- Quiet Brand Colophon (16px above = 16px below via main scroll pb(16))
     let colophon = format!("CandyKit · v{}", crate::version_with_arch());
     ui.row()
         .w_fill()
         .justify_center()
         .items_center()
         .gap(6.0)
-        .pt(20.0)
+        .pt(16.0)
         .body(|ui| {
             ui.row().opacity(0.72).body(|ui| {
                 draw_brand_logo(ui, 16.0, state.theme_t);

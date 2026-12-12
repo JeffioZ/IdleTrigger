@@ -43,6 +43,20 @@ fn vk_label(vk: i32) -> &'static str {
     }
 }
 
+pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    let lock_on = cfg_map(|c| c.lock_keys_enabled);
+    page_header(ui, p, &t_pub("page_hud"), |ui| {
+        let mut enabled = lock_on;
+        if ui.switch(&mut enabled, "").changed() {
+            if let Err(err) = crate::edit_config(|c| c.lock_keys_enabled = enabled) {
+                state.toast(ToastKind::Error, err);
+            } else {
+                crate::refresh_status();
+            }
+        }
+    });
+}
+
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
     let cfg = cfg_map(Clone::clone);
     let any_key = first_enabled_vk(&cfg);
@@ -52,18 +66,6 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         state.hud_preview_vk = vk;
     }
     let stage_interactive = cfg.lock_keys_enabled && any_key.is_some();
-
-    // ---- Top header: Title + Master switch ---------------------------------
-    page_header(ui, p, &t_pub("page_hud"), |ui| {
-        let mut enabled = cfg.lock_keys_enabled;
-        if ui.switch(&mut enabled, "").changed() {
-            if let Err(err) = crate::edit_config(|c| c.lock_keys_enabled = enabled) {
-                state.toast(ToastKind::Error, err);
-            } else {
-                crate::refresh_status();
-            }
-        }
-    });
 
     // ---- Live WYSIWYG Desktop HUD Preview Stage ----------------------------
     let stage_op = ui.animate_with(

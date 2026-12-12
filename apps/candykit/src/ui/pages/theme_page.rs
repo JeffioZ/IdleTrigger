@@ -8,8 +8,8 @@ use crate::settings::model::AppearanceChanges;
 use crate::ui::state::{ConfirmModal, ThemeSubTab, ToastKind, UiState};
 use crate::ui::tokens::{CandyPalette, FS_CARD, FS_SUB, decel};
 use crate::ui::widgets::{
-    ContainerDynExt, MenuChoice, chip_button, draw_solar_timeline, l1_card, menu_select,
-    page_header, row_divider, section_label, setting_row, time_hhmm_input,
+    ContainerDynExt, MenuChoice, UiDynExt, chip_button, draw_solar_timeline, l1_card, menu_select,
+    page_header, row_divider, section_label, segmented_theme, setting_row, time_hhmm_input,
 };
 use crate::{cfg_map, t_args, t_pub};
 
@@ -20,6 +20,70 @@ const ACTION_INSTALL_INF: &str = "__action_install_inf__";
 fn local_now_minutes() -> i32 {
     let st = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     st.wHour as i32 * 60 + st.wMinute as i32
+}
+
+pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
+    let enabled_now = cfg_map(|c| c.theme_switch_enabled);
+    ui.column().w_fill().gap(10.0).body(|ui| {
+        // ---- Top header: Title + Master switch -----------------------------
+        page_header(ui, p, &t_pub("page_theme"), |ui| {
+            let mut enabled = enabled_now;
+            if ui.switch(&mut enabled, "").changed() {
+                crate::theme::engine::toggle_enabled();
+                crate::refresh_status();
+            }
+        });
+
+        // ---- Sub-toolbar: Segmented tabs + Repair & Switch Now actions -----
+        let repairing = crate::theme::engine::repair_running();
+        ui.row()
+            .w_fill()
+            .justify_between()
+            .items_center()
+            .body(|ui| {
+                let seg_th = segmented_theme(ui, p);
+                ui.with_theme_body(seg_th, |ui| {
+                    if ui.segmented(&mut state.theme_tab).small().children(|g| {
+                        g.item(ThemeSubTab::Schedule, t_pub("theme_tab_schedule"));
+                        g.item(ThemeSubTab::Appearance, t_pub("theme_tab_appearance"));
+                    }) {
+                        state.reset_scroll = true;
+                        state.theme_tab_flip = !state.theme_tab_flip;
+                    }
+                });
+                ui.row().items_center().gap(6.0).body(|ui| {
+                    let repair_lbl = if repairing {
+                        t_pub("theme_repair_started")
+                    } else {
+                        t_pub("theme_repair_title")
+                    };
+                    if ui
+                        .button(repair_lbl)
+                        .outline()
+                        .small()
+                        .disabled(repairing)
+                        .tooltip(t_pub("tip_theme_repair"))
+                        .clicked()
+                    {
+                        crate::theme::engine::repair();
+                    }
+                    let switch_lbl = t_pub(if state.dark {
+                        "btn_switch_light"
+                    } else {
+                        "btn_switch_dark"
+                    });
+                    if ui
+                        .button(switch_lbl)
+                        .primary()
+                        .small()
+                        .tooltip(t_pub("tip_theme_switch"))
+                        .clicked()
+                    {
+                        crate::theme::engine::manual_switch();
+                    }
+                });
+            });
+    });
 }
 
 pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
@@ -58,66 +122,24 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
         state.cursor_schemes_loaded = false;
     }
 
-    // ---- Top header: Title + Master switch ---------------------------------
-    page_header(ui, p, &t_pub("page_theme"), |ui| {
-        let mut enabled = cfg.theme_switch_enabled;
-        if ui.switch(&mut enabled, "").changed() {
-            crate::theme::engine::toggle_enabled();
-            crate::refresh_status();
-        }
-    });
-
-    // ---- Sub-toolbar: Segmented tabs + Repair & Switch Now actions ---------
-    let repairing = crate::theme::engine::repair_running();
-    ui.row()
+    let raw_tab = ui.animate_with(
+        "theme_subtab_fade",
+        if state.theme_tab_flip { 1.0 } else { 0.0 },
+        decel(0.11, state.reduced_motion),
+    );
+    let tab_t = if state.theme_tab_flip {
+        raw_tab
+    } else {
+        1.0 - raw_tab
+    };
+    let tab_opacity = (0.72 + 0.28 * tab_t).clamp(0.0, 1.0);
+    ui.column()
         .w_fill()
-        .justify_between()
-        .items_center()
-        .mb(12.0)
-        .body(|ui| {
-            if ui.segmented(&mut state.theme_tab).small().children(|g| {
-                g.item(ThemeSubTab::Schedule, t_pub("theme_tab_schedule"));
-                g.item(ThemeSubTab::Appearance, t_pub("theme_tab_appearance"));
-            }) {
-                state.reset_scroll = true;
-            }
-            ui.row().items_center().gap(6.0).body(|ui| {
-                let repair_lbl = if repairing {
-                    t_pub("theme_repair_started")
-                } else {
-                    t_pub("theme_repair_title")
-                };
-                if ui
-                    .button(repair_lbl)
-                    .outline()
-                    .small()
-                    .disabled(repairing)
-                    .tooltip(t_pub("tip_theme_repair"))
-                    .clicked()
-                {
-                    crate::theme::engine::repair();
-                }
-                let switch_lbl = t_pub(if state.dark {
-                    "btn_switch_light"
-                } else {
-                    "btn_switch_dark"
-                });
-                if ui
-                    .button(switch_lbl)
-                    .primary()
-                    .small()
-                    .tooltip(t_pub("tip_theme_switch"))
-                    .clicked()
-                {
-                    crate::theme::engine::manual_switch();
-                }
-            });
+        .opacity(tab_opacity)
+        .body(|ui| match state.theme_tab {
+            ThemeSubTab::Schedule => render_schedule(ui, p, state, &cfg),
+            ThemeSubTab::Appearance => render_appearance(ui, p, state, &cfg),
         });
-
-    match state.theme_tab {
-        ThemeSubTab::Schedule => render_schedule(ui, p, state, &cfg),
-        ThemeSubTab::Appearance => render_appearance(ui, p, state, &cfg),
-    }
 }
 
 fn render_schedule(
@@ -258,17 +280,20 @@ fn render_schedule(
     l1_card(ui, p, |ui| {
         let mut mode_idx: u8 = if is_sunrise { 0 } else { 1 };
         setting_row(ui, p, &t_pub("settings_theme_mode"), None, disabled, |ui| {
-            if ui.segmented(&mut mode_idx).small().children(|g| {
-                g.item(0u8, t_pub("settings_theme_sunrise"));
-                g.item(1u8, t_pub("settings_theme_fixed"));
-            }) {
-                let next_mode = if mode_idx == 0 { "sunrise" } else { "fixed" };
-                if let Err(err) = crate::edit_config(|c| c.theme_mode = next_mode.into()) {
-                    state.toast(ToastKind::Error, err);
-                } else {
-                    crate::refresh_status();
+            let seg_th = segmented_theme(ui, p);
+            ui.with_theme_body(seg_th, |ui| {
+                if ui.segmented(&mut mode_idx).small().children(|g| {
+                    g.item(0u8, t_pub("settings_theme_sunrise"));
+                    g.item(1u8, t_pub("settings_theme_fixed"));
+                }) {
+                    let next_mode = if mode_idx == 0 { "sunrise" } else { "fixed" };
+                    if let Err(err) = crate::edit_config(|c| c.theme_mode = next_mode.into()) {
+                        state.toast(ToastKind::Error, err);
+                    } else {
+                        crate::refresh_status();
+                    }
                 }
-            }
+            });
         });
 
         row_divider(ui, p);
