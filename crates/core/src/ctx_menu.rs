@@ -13,7 +13,9 @@ use toml_edit::{DocumentMut, Item, Table};
 
 /// Registry verb names are prefixed so the sync engine can find and clean
 /// every key it owns by prefix alone.
-pub const VERB_PREFIX: &str = "IdleTrigger";
+pub const VERB_PREFIX: &str = "CandyKit";
+/// Pre-v3.0 registry verb prefix retained so sync cleans legacy keys on upgrade.
+pub const LEGACY_VERB_PREFIX: &str = "IdleTrigger";
 
 pub const MAX_CTX_RULES: usize = 32;
 /// Registry key-name fragment cap for rule ids.

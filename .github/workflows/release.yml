@@ -83,19 +83,19 @@ jobs:
 
       - name: Build
         env:
-          IDLETRIGGER_VERSION: ${{ env.RELEASE_VERSION }}
+          CANDYKIT_VERSION: ${{ env.RELEASE_VERSION }}
         run: |
           ./build/build.ps1 -Architecture all
 
       - name: Verify release artifacts
         run: |
-          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/IdleTrigger-x64.exe -Architecture x64 -Version $env:RELEASE_VERSION
-          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/IdleTrigger-x86.exe -Architecture x86 -Version $env:RELEASE_VERSION
+          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/CandyKit-x64.exe -Architecture x64 -Version $env:RELEASE_VERSION
+          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/CandyKit-x86.exe -Architecture x86 -Version $env:RELEASE_VERSION
 
       - name: Checksums
         run: |
           $lines = @()
-          foreach ($file in @("dist/IdleTrigger-x86.exe", "dist/IdleTrigger-x64.exe")) {
+          foreach ($file in @("dist/CandyKit-x86.exe", "dist/CandyKit-x64.exe")) {
             $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()
             $lines += "$hash *$([System.IO.Path]::GetFileName($file))"
           }
@@ -110,13 +110,13 @@ jobs:
         id: draft_release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
-          name: IdleTrigger ${{ env.RELEASE_TAG }}
+          name: CandyKit ${{ env.RELEASE_TAG }}
           draft: true
           prerelease: ${{ env.RELEASE_PRERELEASE == 'true' }}
           fail_on_unmatched_files: true
           files: |
-            dist/IdleTrigger-x86.exe
-            dist/IdleTrigger-x64.exe
+            dist/CandyKit-x86.exe
+            dist/CandyKit-x64.exe
             dist/SHA256SUMS.txt
           # Release notes are hand-written bilingual; disable auto-generation
           # so the draft never mixes in English-only notes that must be
@@ -147,7 +147,7 @@ jobs:
             Write-Error "No release found for tag $env:RELEASE_TAG"
             exit 1
           }
-          foreach ($name in @("IdleTrigger-x86.exe", "IdleTrigger-x64.exe")) {
+          foreach ($name in @("CandyKit-x86.exe", "CandyKit-x64.exe")) {
             $digest = ($release.assets | Where-Object { $_.name -eq $name }).digest
             if ($digest -notmatch '^sha256:[0-9a-fA-F]{64}$') {
               Write-Error "$name is missing a valid SHA-256 digest"

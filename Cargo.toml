@@ -1,15 +1,16 @@
 [workspace]
 resolver = "3"
-members = ["apps/idletrigger", "crates/core"]
+members = ["apps/candykit", "crates/core"]
 
 [workspace.package]
-version = "2.8.0"
+version = "3.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 
 [workspace.dependencies]
-idletrigger-core = { path = "crates/core" }
+candykit-core = { path = "crates/core" }
+cpui = { version = "0.2.1", default-features = false }
 winresource = "0.1.34"
 toml_edit = "0.25.21"
 serde = { version = "1.0.229", features = ["derive"] }
@@ -25,7 +26,6 @@ windows = { version = "0.101.0", default-features = false, features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Controls",
     "Win32_UI_Accessibility",
-    "Win32_UI_Controls_Dialogs",
     "Win32_UI_HiDpi",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
@@ -42,7 +42,6 @@ windows = { version = "0.101.0", default-features = false, features = [
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",
-    "Win32_System_Variant",
     "Win32_System_Shutdown",
     "Win32_System_SystemInformation",
     "Win32_System_Time",

@@ -51,6 +51,11 @@ $systemDlls = @(
     # inbox since Vista, part of the system-DLLs-only dependency rule.
     'bcrypt.dll',
     'wtsapi32.dll',
+    # cpui / winit / accesskit inbox Windows system DLLs (Windows 10 1607+):
+    # UI Automation, Per-Monitor DPI scaling, and IME input handling.
+    'uiautomationcore.dll',
+    'api-ms-win-shcore-scaling-l1-1-1.dll',
+    'imm32.dll',
     'api-ms-win-core-synch-l1-2-0.dll', 'api-ms-win-core-winrt-l1-1-0.dll',
     # Universal CRT API sets: inbox on Windows 10 / Server 2016+ (no VC++
     # Redistributable required; vcruntime stays statically linked).
@@ -63,7 +68,7 @@ foreach ($dll in $imports) {
 }
 $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($resolved)
 if ($info.ProductVersion -ne $Version) { throw "Product version mismatch: $($info.ProductVersion)" }
-if ($info.OriginalFilename -ne "IdleTrigger-$Architecture.exe") { throw 'OriginalFilename mismatch' }
+if ($info.OriginalFilename -ne "CandyKit-$Architecture.exe") { throw 'OriginalFilename mismatch' }
 $core = ($Version.TrimStart('v') -split '[-+]')[0]
 $numeric = if ($core -match '^\d+\.\d+\.\d+$') { "$core.0" } else { '0.0.0.0' }
 if ($info.FileVersion -ne $numeric) { throw "Fixed version mismatch: $($info.FileVersion), expected $numeric" }
@@ -71,8 +76,8 @@ $text = [Text.Encoding]::UTF8.GetString($bytes)
 foreach ($marker in 'Microsoft.Windows.Common-Controls', 'PerMonitorV2', 'True/PM') {
     if (!$text.Contains($marker)) { throw "Missing embedded manifest marker: $marker" }
 }
-if ($text.Contains('IDLETRIGGER_DEVTOOLS')) { throw 'Diagnostic switches found in release artifact' }
-$softBudgetBytes = if ($Architecture -eq 'x64') { 2306867 } else { 1887437 } # ~2.2 MiB / ~1.8 MiB
+if ($text.Contains('CANDYKIT_DEVTOOLS') -or $text.Contains('IDLETRIGGER_DEVTOOLS')) { throw 'Diagnostic switches found in release artifact' }
+$softBudgetBytes = if ($Architecture -eq 'x64') { 7864320 } else { 7340032 } # ~7.5 MiB / ~7.0 MiB (cpui v3)
 if ($bytes.Length -gt $softBudgetBytes) {
     Write-Warning "Artifact size ($($bytes.Length) bytes) exceeded soft budget ($softBudgetBytes bytes) for $Architecture"
 }

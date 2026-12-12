@@ -633,10 +633,17 @@ pub fn weekday_key(day_of_week_sunday_zero: usize) -> &'static str {
 pub struct RuntimeState {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub last_occurrences: BTreeMap<String, String>,
-    /// True while IdleTrigger cleared Windows' `ColorPrevalence` taskbar accent
+    /// True while CandyKit cleared Windows' `ColorPrevalence` taskbar accent
     /// for light mode and should restore it on the next switch back to dark.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub restore_taskbar_accent: bool,
+    /// Remembered main window logical size `(width, height)`, persisted in
+    /// `state.json` so resizing never rewrites `config.toml`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_size: Option<(u32, u32)>,
+    /// Remembered always-on-top pin toggle for the main window (`state.json`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub window_pinned: bool,
 }
 
 impl RuntimeState {
@@ -691,10 +698,7 @@ pub fn save_runtime_state(path: &Path, state: &RuntimeState) -> std::io::Result<
     let mut data = serde_json::to_string_pretty(state).map_err(std::io::Error::other)?;
     data.push('\n');
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let tmp = parent.join(format!(
-        ".IdleTrigger-state-{}.json.tmp",
-        std::process::id()
-    ));
+    let tmp = parent.join(format!(".CandyKit-state-{}.json.tmp", std::process::id()));
     let result = (|| {
         // Same flush barrier as config::save_candidate: the rename must not
         // be journaled ahead of the data blocks.

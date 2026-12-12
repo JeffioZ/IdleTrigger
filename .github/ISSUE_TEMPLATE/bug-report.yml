@@ -1,5 +1,5 @@
 name: Bug report / 缺陷报告
-description: Report a reproducible IdleTrigger problem / 报告可复现的 IdleTrigger 问题
+description: Report a reproducible CandyKit problem / 报告可复现的 CandyKit 问题
 title: "[Bug] "
 body:
   - type: markdown
@@ -12,8 +12,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: IdleTrigger version / IdleTrigger 版本
-      placeholder: "For example: v2.8.0"
+      label: CandyKit version / CandyKit 版本
+      placeholder: "For example: v3.0.0"
     validations:
       required: true
 

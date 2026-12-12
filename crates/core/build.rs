@@ -193,7 +193,7 @@ fn main() {
     let locales_lz4 = lz4_compress(text.as_bytes());
     lz4_verify(&locales_lz4, text.as_bytes());
 
-    let template_path = "../../IdleTrigger.example.toml";
+    let template_path = "../../CandyKit.example.toml";
     println!("cargo:rerun-if-changed={template_path}");
     let template = std::fs::read(template_path).expect("read example config template");
     let template_lz4 = lz4_compress(&template);

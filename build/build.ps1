@@ -22,7 +22,7 @@ try {
     New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
     try {
         $buildLock = [IO.File]::Open(
-            (Join-Path $cacheDir '.idletrigger-build.lock'),
+            (Join-Path $cacheDir '.candykit-build.lock'),
             [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     } catch {
         throw "Cannot acquire the build lock. Another build may be running; retry after it finishes. $($_.Exception.Message)"
@@ -49,8 +49,8 @@ try {
     # Stage complete files on the destination volume before changing either EXE.
     foreach ($arch in $architectures) {
         $targetTriple = if ($arch -eq 'x64') { 'x86_64-pc-windows-msvc' } else { 'i686-pc-windows-msvc' }
-        $source = Join-Path $cacheDir "$targetTriple/$profileDir/IdleTrigger.exe"
-        $destination = Join-Path $outputDir "IdleTrigger-$arch.exe"
+        $source = Join-Path $cacheDir "$targetTriple/$profileDir/CandyKit.exe"
+        $destination = Join-Path $outputDir "CandyKit-$arch.exe"
         $entry = [pscustomobject]@{
             Destination = $destination
             Staged = "$destination.$publishId.new"

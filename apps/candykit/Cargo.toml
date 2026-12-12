@@ -1,0 +1,32 @@
+[package]
+name = "candykit"
+description = "Lightweight native Windows power automation tray utility"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+devtools = []
+
+# The shipped binary is CandyKit-<arch>.exe at packaging time;
+# the raw cargo output keeps the product name.
+[[bin]]
+name = "CandyKit"
+path = "src/main.rs"
+
+[[test]]
+name = "build_version"
+path = "build_version.rs"
+
+[dependencies]
+candykit-core = { workspace = true }
+cpui = { workspace = true }
+toml_edit = { workspace = true }
+serde_json = { workspace = true }
+windows = { workspace = true }
+windows-core = { workspace = true }
+
+[build-dependencies]
+winresource = { workspace = true }

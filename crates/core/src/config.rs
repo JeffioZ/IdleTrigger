@@ -1,17 +1,17 @@
-//! IdleTrigger configuration: TOML load, validate, save.
+//! CandyKit configuration: TOML load, validate, save.
 //!
-//! Stable field names allow existing `IdleTrigger.toml` files to load.
+//! Stable field names allow existing `IdleTrigger.toml` / `config.toml` files to load.
 //! Saving edits the loaded document in place via `toml_edit`, preserving
 //! other keys and comments; loading never rewrites the file.
 
 use std::path::Path;
 
-/// The annotated template, identical to `IdleTrigger.example.toml`, LZ4-compressed at build time.
+/// The annotated template, identical to `CandyKit.example.toml`, LZ4-compressed at build time.
 const TEMPLATE_LZ4: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/template.lz4"));
 include!(concat!(env!("OUT_DIR"), "/template.rs"));
 
 #[cfg(test)]
-const TEMPLATE: &str = include_str!("../../../IdleTrigger.example.toml");
+const TEMPLATE: &str = include_str!("../../../CandyKit.example.toml");
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -135,12 +135,9 @@ impl Config {
         if !matches!(self.language.as_str(), "auto" | "en" | "zh-CN") {
             self.language = "auto".into();
         }
-        // Logoff stays off the idle whitelist on purpose: an unattended
-        // timeout ending the whole session could discard unsaved work; it
-        // remains available as an automation action and CLI command.
         if !matches!(
             self.idle_action.as_str(),
-            "sleep" | "hibernate" | "shutdown" | "lock" | "restart" | "screen_off"
+            "sleep" | "hibernate" | "shutdown" | "lock" | "restart" | "screen_off" | "logoff"
         ) {
             self.idle_action = "lock".into();
         }

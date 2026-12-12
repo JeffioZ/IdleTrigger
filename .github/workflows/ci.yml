@@ -66,15 +66,15 @@ jobs:
 
       - name: Build supported Windows architectures
         env:
-          IDLETRIGGER_VERSION: ci
-          IDLETRIGGER_BUILD_NUMBER: ${{ github.run_number }}
+          CANDYKIT_VERSION: ci
+          CANDYKIT_BUILD_NUMBER: ${{ github.run_number }}
         run: |
           ./build/build.ps1 -Architecture all
 
       - name: Verify release artifacts
         run: |
-          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/IdleTrigger-x64.exe -Architecture x64 -Version ci
-          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/IdleTrigger-x86.exe -Architecture x86 -Version ci
+          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/CandyKit-x64.exe -Architecture x64 -Version ci
+          ./.github/scripts/verify-windows-artifact.ps1 -Path dist/CandyKit-x86.exe -Architecture x86 -Version ci
 
   msrv:
     name: Rust 1.95 compatibility
