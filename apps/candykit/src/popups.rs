@@ -11,9 +11,9 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC,
-    CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetMonitorInfoW, HBITMAP,
-    HDC, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
-    MonitorFromPoint, MonitorFromWindow, SelectObject,
+    CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetMonitorInfoW, HBITMAP, HDC,
+    HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    MonitorFromWindow, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -212,17 +212,17 @@ pub fn execute_action_now() {
     }
 }
 
-// ---- Lock-key layered card HUD (CandyKit v3.0 translucent L3 + 12px radius) ----
+// ---- Lock-key layered capsule HUD (CandyKit v3.0 translucent L3 concentric pill) ----
 
 const LN_TIMER: usize = 2;
-const SHADOW_INSET: i32 = 20;
+const SHADOW_INSET: i32 = 22;
 const PILL_H: i32 = 38;
 const ENTER_MS: u128 = 120;
 const HOLD_MS: u128 = 1450;
 const EXIT_MS: u128 = 150;
-/// ~91% opaque hold phase: crisp glanceable legibility while staying lightly
-/// translucent so underlying desktop content is never harshly blocked.
-const HOLD_OPACITY: u8 = 232;
+/// ~92.5% opaque hold phase: keeps an airy floating-OSD translucency while
+/// preserving crisp legibility for key names and status badges.
+const HOLD_OPACITY: u8 = 236;
 
 pub const VK_CAPITAL: i32 = 0x14;
 pub const VK_NUMLOCK: i32 = 0x90;
@@ -353,10 +353,54 @@ fn unpack_bgr(colorref: u32) -> (f64, f64, f64) {
     )
 }
 
-/// Renders CandyKit v3.0 translucent L3 floating HUD card (`● Caps Lock  [已开启]`)
-/// using analytical subpixel SDF geometry + GDI+ `TextRenderingHintAntiAlias`
-/// vector text (native `Segoe UI Semibold` for Latin key names to eliminate
-/// synthetic-bold jaggies), 12px corners, 1px Outline rim, and whisper-light shadow.
+/// Alpha-blends a tightly cropped glyph coverage mask onto an opaque BGRA buffer,
+/// applying `cpui-render`'s exact dark/light text coverage gamma curve
+/// (`1 - (1 - cov)^exp`, 1.25 dark / 1.10 light) so stroke weight matches the
+/// main `cpui` window 1:1.
+#[allow(clippy::too_many_arguments)]
+fn blend_text_mask(
+    slice: &mut [u8],
+    sw: i32,
+    sh: i32,
+    mask: &crate::paint::TextMask,
+    dst_x: i32,
+    dst_y: i32,
+    colorref: u32,
+    dark: bool,
+) {
+    let (tb, tg, tr) = unpack_bgr(colorref);
+    let exponent = if dark { 1.25 } else { 1.1 };
+    for my in 0..mask.h {
+        let y = dst_y + my;
+        if y < 0 || y >= sh {
+            continue;
+        }
+        let m_row = (my * mask.w) as usize;
+        let d_row = (y * sw * 4) as usize;
+        for mx in 0..mask.w {
+            let a = mask.alpha[m_row + mx as usize];
+            if a == 0 {
+                continue;
+            }
+            let x = dst_x + mx;
+            if x < 0 || x >= sw {
+                continue;
+            }
+            let raw = a as f64 / 255.0;
+            let cov = 1.0 - (1.0 - raw).powf(exponent);
+            let inv = 1.0 - cov;
+            let idx = d_row + (x as usize) * 4;
+            slice[idx] = (slice[idx] as f64 * inv + tb * cov).round() as u8;
+            slice[idx + 1] = (slice[idx + 1] as f64 * inv + tg * cov).round() as u8;
+            slice[idx + 2] = (slice[idx + 2] as f64 * inv + tr * cov).round() as u8;
+        }
+    }
+}
+
+/// Renders CandyKit v3.0 L3 floating HUD card (`● Caps Lock  (已开启)`) using
+/// analytical subpixel SDF geometry + tightly cropped GDI+ antialiased glyph
+/// masks so Latin and CJK text optically dead-center with the status dot and
+/// full-capsule badge (matching `hud_page.rs` preview 1:1).
 fn render_surface(dpi: u32, dark: bool, on: bool, name: &str, badge: &str) -> Option<Surface> {
     let eff_dpi = (dpi * crate::dpi::text_percent() + 50) / 100;
     let scale_f = eff_dpi as f64 / 96.0;
@@ -365,30 +409,40 @@ fn render_surface(dpi: u32, dark: bool, on: bool, name: &str, badge: &str) -> Op
 
     let name_face = "Segoe UI Semibold";
     let badge_face = system_ui_face();
+    // Aligned to DESIGN.md's 6-step scale: FS_CARD (13.5px) for key title,
+    // FS_META (11.0px) for CJK status badges (optical match to Latin FS_SUB 11.5px).
     let name_size = (13.5 * scale_f) as f32;
-    let badge_size = (11.5 * scale_f) as f32;
+    let badge_size = (if badge.is_ascii() { 11.5 } else { 11.0 } * scale_f) as f32;
 
     unsafe {
         let dc = CreateCompatibleDC(None);
         if dc.is_invalid() {
             return None;
         }
-        let (nw_f, _nh_f) = crate::paint::measure_aa_text(dc, name_face, name_size, 400, name);
-        let (bw_f, bh_f) = crate::paint::measure_aa_text(dc, &badge_face, badge_size, 400, badge);
-        let name_w = (nw_f.ceil() as i32).max(scale(40));
-        let badge_tw = (bw_f.ceil() as i32).max(scale(20));
-        let badge_th = (bh_f.ceil() as i32).max(scale(14));
+        let name_mask = crate::paint::rasterize_aa_text(dc, name_face, name_size, 600, name);
+        // Reference cap-only mask (`"CL"`) gives the exact cap-top..baseline
+        // span in the same scratch coordinates so descenders (like `'p'` in
+        // `"Caps Lock"`) never push the title upward off the card centerline.
+        let name_cap_ref = crate::paint::rasterize_aa_text(dc, name_face, name_size, 600, "CL");
+        let badge_mask = crate::paint::rasterize_aa_text(dc, &badge_face, badge_size, 400, badge);
+        let name_w = name_mask.as_ref().map_or(scale(48), |m| m.w);
+        let badge_tw = badge_mask.as_ref().map_or(scale(24), |m| m.w);
+        let badge_th = badge_mask.as_ref().map_or(scale(12), |m| m.h);
 
         let pad = scale(SHADOW_INSET);
-        let h_pad = scale(14);
         let dot_d = scale(8);
-        let gap_dot = scale(9);
-        let gap_badge = scale(10);
+        let gap_dot = scale(8);
+        let gap_badge = scale(12);
         let badge_px = scale(8);
         let badge_w = badge_tw + badge_px * 2;
-        let badge_h = (badge_th + scale(5)).max(scale(21));
-        let width = h_pad + dot_d + gap_dot + name_w + gap_badge + badge_w + h_pad;
+        let badge_h = (badge_th + scale(8)).max(scale(22));
         let height = scale(PILL_H).max(badge_h + scale(14));
+        // True concentric capsule ends: dot centered on left semicircle center
+        // (`left_pad + dot_d/2 == height/2`) and uniform top/bottom/right margin
+        // around the right inner pill (`badge_r + right_pad == height/2`).
+        let left_pad = ((height - dot_d) / 2).max(scale(14));
+        let right_pad = ((height - badge_h) / 2).max(scale(8));
+        let width = left_pad + dot_d + gap_dot + name_w + gap_badge + badge_w + right_pad;
         let (sw, sh) = (width + 2 * pad, height + 2 * pad);
 
         let info = BITMAPINFO {
@@ -423,35 +477,38 @@ fn render_surface(dpi: u32, dark: bool, on: bool, name: &str, badge: &str) -> Op
         let count = (sw * sh * 4) as usize;
         let slice = std::slice::from_raw_parts_mut(pixels, count);
 
-        // Unified semantic colors (Emerald when ON, quiet neutral when OFF,
-        // system highlight pair when Windows High Contrast is active).
+        // Unified semantic colors (Emerald when ON, elevated neutral badge when
+        // OFF matching `cpui::Badge`, system highlight pair in High Contrast).
         let hc = crate::theme::contrast::active();
         let (dot_color, badge_bg, badge_fg) = if on {
             if hc {
                 (p.accent, p.accent, p.danger_text)
             } else if dark {
-                (0x009DD14D, 0x00262B17, 0x009DD14D) // #4DD19D dot, #172B26 bg, #4DD19D fg
+                (0x00AAE05C, 0x00404A24, 0x00AEE362) // #5CE0AA dot, #244A40 lifted emerald bg, #62E3AE fg
             } else {
-                (0x00557A13, 0x00EEF5E5, 0x00557A13) // #137A55 dot, #E5F5EE bg, #137A55 fg
+                (0x00557A13, 0x00E8F2DC, 0x00507311) // #137A55 dot, #DCF2E8 bg, #117350 fg
             }
+        } else if hc {
+            (p.muted, p.hover_surface, p.text2)
+        } else if dark {
+            (p.muted, 0x0044362F, 0x00CBBCB2) // #2F3644 elevated pill, #B2BCCB fg
         } else {
             (p.muted, p.hover_surface, p.text2)
         };
 
-        let dot_cx = (pad + h_pad) as f64 + dot_d as f64 * 0.5;
+        let dot_cx = (pad + left_pad) as f64 + dot_d as f64 * 0.5;
         let dot_cy = pad as f64 + height as f64 * 0.5;
-        let dot_r = 3.6 * scale_f;
+        let dot_r = 3.8 * scale_f;
 
-        let name_x = pad + h_pad + dot_d + gap_dot;
+        let name_x = pad + left_pad + dot_d + gap_dot;
         let badge_x = name_x + name_w + gap_badge;
-        let badge_top = pad + (height - badge_h) / 2;
         let badge_cx = badge_x as f64 + badge_w as f64 * 0.5;
-        let badge_cy = badge_top as f64 + badge_h as f64 * 0.5;
+        let badge_cy = dot_cy;
         let badge_hw = badge_w as f64 * 0.5;
         let badge_hh = badge_h as f64 * 0.5;
-        let badge_r = 6.0 * scale_f;
+        let badge_r = badge_hh;
 
-        // Pass 1: Fill opaque L3 base + analytical subpixel SDF dot & badge
+        // Pass 1: Fill opaque L3 base + analytical subpixel SDF dot & full-capsule badge
         let (fb, fg, fr) = unpack_bgr(p.elevated);
         let (db, dg, dr) = unpack_bgr(dot_color);
         let (ab, ag, ar) = unpack_bgr(badge_bg);
@@ -485,58 +542,43 @@ fn render_surface(dpi: u32, dark: bool, on: bool, name: &str, badge: &str) -> Op
             }
         }
 
-        // Pass 2: Draw silky 256-level vector antialiased text with GDI+
-        crate::paint::draw_aa_text(
-            dc,
-            name_face,
-            name_size,
-            400,
-            name,
-            (
-                name_x as f32,
-                pad as f32,
-                (name_w + scale(4)) as f32,
-                height as f32,
-            ),
-            p.text,
-            false,
-        );
-        crate::paint::draw_aa_text(
-            dc,
-            &badge_face,
-            badge_size,
-            400,
-            badge,
-            (
-                badge_x as f32,
-                badge_top as f32,
-                badge_w as f32,
-                badge_h as f32,
-            ),
-            badge_fg,
-            true,
-        );
-        let _ = GdiFlush();
+        // Pass 2: Composite tightly cropped antialiased glyph masks at exact optical centers
+        if let Some(mask) = &name_mask {
+            let cap_center_in_mask = if let Some(cap) = &name_cap_ref {
+                (cap.origin_y - mask.origin_y) as f64 + cap.h as f64 * 0.5
+            } else {
+                mask.h as f64 * 0.5
+            };
+            let ny = pad + (height as f64 * 0.5 - cap_center_in_mask).round() as i32;
+            blend_text_mask(slice, sw, sh, mask, name_x, ny, p.text, dark);
+        }
+        if let Some(mask) = &badge_mask {
+            let bx = (badge_cx - mask.w as f64 * 0.5).round() as i32;
+            let by = (badge_cy - mask.h as f64 * 0.5).round() as i32;
+            blend_text_mask(slice, sw, sh, mask, bx, by, badge_fg, dark);
+        }
 
-        // Pass 3: Compose 12px Mineral Cobalt rounded card SDF + 1px Outline rim
-        // + whisper-light soft drop shadow (premultiplied alpha).
+        // Pass 3: Compose concentric full-capsule Mineral Cobalt HUD SDF + 1px
+        // Outline rim + cool-navy (#0B0F19) dual-layer soft drop shadow (premultiplied).
         let (cx, cy) = (sw as f64 * 0.5, sh as f64 * 0.5);
         let (card_hw, card_hh) = (width as f64 * 0.5, height as f64 * 0.5);
-        let radius = (12.0 * scale_f).min(card_hh);
+        let radius = card_hh;
         let border_w = if hc { 1.5 * scale_f } else { 1.0 * scale_f };
-        let (bb, bg_, br_) = unpack_bgr(p.border);
+        let rim_color = if !hc && dark { 0x004F3E36 } else { p.border };
+        let (bb, bg_, br_) = unpack_bgr(rim_color);
+        let (sb, sg, sr) = unpack_bgr(0x0019_0F0B); // #0B0F19 cool navy shadow
 
         let (ambient_str, contact_str) = if hc {
             (0.0, 0.0)
         } else if dark {
-            (0.18, 0.09)
+            (0.24, 0.12)
         } else {
-            (0.07, 0.035)
+            (0.095, 0.055)
         };
-        let ambient_sigma = 5.2 * scale_f;
-        let ambient_dy = 2.6 * scale_f;
-        let contact_sigma = 1.6 * scale_f;
-        let contact_dy = 0.8 * scale_f;
+        let ambient_sigma = 5.6 * scale_f;
+        let ambient_dy = 2.8 * scale_f;
+        let contact_sigma = 1.8 * scale_f;
+        let contact_dy = 1.0 * scale_f;
 
         for y in 0..sh {
             let py = y as f64 + 0.5;
@@ -560,16 +602,22 @@ fn render_surface(dpi: u32, dark: bool, on: bool, name: &str, badge: &str) -> Op
                         ambient_str * (-sd1 * sd1 / (2.0 * ambient_sigma * ambient_sigma)).exp();
                     let s2 =
                         contact_str * (-sd2 * sd2 / (2.0 * contact_sigma * contact_sigma)).exp();
-                    (s1 + s2).min(0.32)
+                    (s1 + s2).min(0.36)
                 };
 
-                let alpha = (coverage + shadow * (1.0 - coverage)).clamp(0.0, 1.0);
+                let shadow_w = shadow * (1.0 - coverage);
+                let alpha = (coverage + shadow_w).clamp(0.0, 1.0);
+                let alpha_u8 = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
                 let index = ((y * sw + x) * 4) as usize;
-                for (c, border_channel) in [(0usize, bb), (1, bg_), (2, br_)] {
-                    let v = slice[index + c] as f64 * inner + border_channel * rim;
-                    slice[index + c] = v.round().clamp(0.0, 255.0) as u8;
+                for (c, border_channel, shadow_channel) in
+                    [(0usize, bb, sb), (1, bg_, sg), (2, br_, sr)]
+                {
+                    let v = slice[index + c] as f64 * inner
+                        + border_channel * rim
+                        + shadow_channel * shadow_w;
+                    slice[index + c] = (v.round().clamp(0.0, 255.0) as u8).min(alpha_u8);
                 }
-                slice[index + 3] = (alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+                slice[index + 3] = alpha_u8;
             }
         }
         Some(Surface {

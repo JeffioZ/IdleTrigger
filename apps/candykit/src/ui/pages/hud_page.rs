@@ -5,12 +5,12 @@
 //! settings and triggers the real desktop `UpdateLayeredWindow` HUD on click
 //! (alternating On/Off states so users can test both appearances directly).
 
-use cpui::{Style, Ui};
+use cpui::{Color, Style, Ui};
 
 use crate::ui::state::{ToastKind, UiState};
-use crate::ui::tokens::{CandyPalette, FS_BODY, FS_META, R_CARD, decel};
+use crate::ui::tokens::{CandyPalette, FS_CARD, FS_META, FS_SUB, R_CARD, decel};
 use crate::ui::widgets::{
-    ContainerDynExt, TagTone, chip_button, l1_card, page_header, pill_tag, row_divider, setting_row,
+    ContainerDynExt, chip_button, l1_card, page_header, row_divider, setting_row,
 };
 use crate::{cfg_map, t_pub};
 
@@ -99,26 +99,35 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             .justify_center()
             .items_center()
             .body(|ui| {
-                // Miniature 1:1 desktop L3 floating card (fixed 38px height prevents layout shift)
+                // Miniature 1:1 desktop L3 floating capsule (fixed 38px height,
+                // 4px-grid 8/12 spacing, concentric 19px/11px pill radii, synced colors)
+                let rim = if p.dark {
+                    Color::hex(0x363E4F)
+                } else {
+                    p.outline
+                };
                 let mut pill = ui
                     .row()
                     .h(38.0)
                     .bg(p.l3)
-                    .border(1.0, p.outline)
-                    .rounded(12.0)
-                    .px(14.0)
-                    .gap(10.0)
+                    .border(1.0, rim)
+                    .rounded(99.0)
+                    .pl(15.0)
+                    .pr(if stage_interactive { 8.0 } else { 16.0 })
                     .items_center();
                 if !p.dark {
                     pill = pill.shadow(8.0, 2.0, p.shadow_l3);
                 }
                 pill.body(|ui| {
                     let dot_color = if stage_interactive && state.hud_preview_on {
-                        p.success
+                        if p.dark {
+                            Color::hex(0x5CE0AA)
+                        } else {
+                            p.success
+                        }
                     } else {
                         p.text3
                     };
-                    ui.container(Style::default().w(8.0).h(8.0).rounded(4.0).bg(dot_color));
                     let title = if !cfg.lock_keys_enabled {
                         t_pub("hud_preview_off")
                     } else if any_key.is_none() {
@@ -126,17 +135,46 @@ pub fn render(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                     } else {
                         vk_label(state.hud_preview_vk).to_string()
                     };
-                    ui.text(title)
-                        .text_size(FS_BODY)
-                        .font_semibold()
-                        .text_color(p.text1);
+                    ui.row().items_center().gap(8.0).body(|ui| {
+                        ui.container(Style::default().w(8.0).h(8.0).rounded(4.0).bg(dot_color));
+                        ui.text(title)
+                            .text_size(FS_CARD)
+                            .font_semibold()
+                            .text_color(p.text1);
+                    });
                     if stage_interactive {
-                        let (badge_lbl, badge_tone) = if state.hud_preview_on {
-                            (t_pub("lock_keys_on"), TagTone::Success)
+                        let badge_lbl = t_pub(if state.hud_preview_on {
+                            "lock_keys_on"
                         } else {
-                            (t_pub("lock_keys_off"), TagTone::Neutral)
+                            "lock_keys_off"
+                        });
+                        let (badge_bg, badge_fg) = if state.hud_preview_on {
+                            if p.dark {
+                                (Color::hex(0x244A40), Color::hex(0x62E3AE))
+                            } else {
+                                (Color::hex(0xDCF2E8), Color::hex(0x117350))
+                            }
+                        } else if p.dark {
+                            (Color::hex(0x2F3644), Color::hex(0xB2BCCB))
+                        } else {
+                            (p.l2, p.text2)
                         };
-                        pill_tag(ui, p, &badge_lbl, badge_tone);
+                        let badge_fs = if badge_lbl.is_ascii() {
+                            FS_SUB
+                        } else {
+                            FS_META
+                        };
+                        ui.row()
+                            .ml(12.0)
+                            .h(22.0)
+                            .px(8.0)
+                            .rounded(99.0)
+                            .bg(badge_bg)
+                            .items_center()
+                            .justify_center()
+                            .body(|ui| {
+                                ui.text(&badge_lbl).text_size(badge_fs).text_color(badge_fg);
+                            });
                     }
                 });
             });
