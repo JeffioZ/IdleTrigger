@@ -452,6 +452,7 @@ fn render_appearance(
                 &cur_lw,
                 &light_wall_choices,
                 Sizing::Fixed(184.0),
+                disabled,
                 None,
             ) {
                 if picked == ACTION_BROWSE_WALL {
@@ -482,6 +483,7 @@ fn render_appearance(
                 &cur_dw,
                 &dark_wall_choices,
                 Sizing::Fixed(184.0),
+                disabled,
                 None,
             ) {
                 if picked == ACTION_BROWSE_WALL {
@@ -512,6 +514,7 @@ fn render_appearance(
                 &cur_lc,
                 &cursor_choices,
                 Sizing::Fixed(184.0),
+                disabled,
                 None,
             ) {
                 if picked == ACTION_INSTALL_INF {
@@ -539,6 +542,7 @@ fn render_appearance(
                 &cur_dc,
                 &cursor_choices,
                 Sizing::Fixed(184.0),
+                disabled,
                 None,
             ) {
                 if picked == ACTION_INSTALL_INF {
@@ -574,6 +578,7 @@ fn render_appearance(
             |ui| {
                 if ui
                     .button(t_pub("btn_restore"))
+                    .outline()
                     .small()
                     .disabled(restore_busy || !has_snap)
                     .tooltip(t_pub("tip_theme_restore_prev"))
@@ -595,6 +600,7 @@ fn render_appearance(
             |ui| {
                 if ui
                     .button(t_pub("btn_reset"))
+                    .outline()
                     .small()
                     .disabled(restore_busy)
                     .clicked()

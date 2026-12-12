@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GCLP_HBRBACKGROUND, SetForegroundW
 
 use crate::ui::state::{TrayMenuPlacement, TrayMenuState};
 use crate::ui::tokens::{
-    CandyPalette, FS_CTRL, FS_SUB, R_SM, build_cpui_theme, candy_fonts, candy_locale,
+    CandyPalette, DARK, FS_CTRL, FS_SUB, LIGHT, R_SM, build_cpui_theme, candy_fonts, candy_locale,
 };
 use crate::ui::widgets::ContainerDynExt;
 use crate::{cfg_map, t_pub};
@@ -83,8 +83,8 @@ pub fn window_options(
     // adjacent rows from fusing during fast pointer sweeps).
     let mut light_t = build_cpui_theme(false, true);
     let mut dark_t = build_cpui_theme(true, true);
-    light_t.background = light_t.surface;
-    dark_t.background = dark_t.surface;
+    light_t.background = LIGHT.l3;
+    dark_t.background = DARK.l3;
 
     Options::new("CandyKit Tray Menu")
         .size(MENU_W, menu_height(false))
@@ -102,7 +102,7 @@ pub fn window_options(
             cpui::Appearance::Light
         })
         .locale(candy_locale(chinese))
-        .fonts(candy_fonts())
+        .fonts(candy_fonts(chinese))
 }
 
 #[derive(Clone, Copy)]

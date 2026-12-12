@@ -869,6 +869,25 @@ fn finish_theme_requests() {
             }
             Completion::Appearance(Ok(())) => {}
             Completion::Restore(_id, (wall_res, cur_res)) => {
+                let wall_ok = matches!(wall_res, Some(Ok(())));
+                let cur_ok = matches!(cur_res, Some(Ok(())));
+                // When restoring appearance (either pre-CandyKit snapshot or
+                // system defaults), clear the restored light/dark wallpaper &
+                // cursor bindings back to "Unchanged" so the next scheduled
+                // day/night switch does not re-apply old choices.
+                if wall_ok || cur_ok {
+                    let _ = edit_config(|c| {
+                        if wall_ok {
+                            c.theme_light_wallpaper.clear();
+                            c.theme_dark_wallpaper.clear();
+                        }
+                        if cur_ok {
+                            c.theme_light_cursor_scheme.clear();
+                            c.theme_dark_cursor_scheme.clear();
+                        }
+                    });
+                    ui::notify_refresh();
+                }
                 let mut ok_parts = Vec::new();
                 let mut err_parts = Vec::new();
                 if let Some(res) = wall_res {

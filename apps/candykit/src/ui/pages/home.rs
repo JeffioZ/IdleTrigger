@@ -32,17 +32,6 @@ fn local_now_minutes() -> i32 {
 pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, window_h: f32) {
     let threshold = cfg_map(|c| c.nosleep_battery_threshold);
     let (on_ac, bat_pct) = crate::power_supply_snapshot();
-    let supply_text = match (on_ac, bat_pct) {
-        (true, Some(pct)) => t_args("home_supply_ac_pct", &[&pct.to_string()]),
-        (true, None) => t_pub("home_supply_ac"),
-        (false, Some(pct)) => t_args("home_supply_battery_pct", &[&pct.to_string()]),
-        (false, None) => t_pub("home_supply_ac"),
-    };
-    let supply_dot = if !on_ac && bat_pct.is_some_and(|pct| pct < threshold.max(15)) {
-        p.warning
-    } else {
-        p.success
-    };
     let mut open_power = false;
     ui.row()
         .w_fill()
@@ -53,33 +42,50 @@ pub fn render_header(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState, win
                 .text_size(FS_PAGE)
                 .font_semibold()
                 .text_color(p.text1);
-            let pill_resp = ui
-                .row()
-                .items_center()
-                .gap(6.0)
-                .px(10.0)
-                .py(4.0)
-                .rounded(99.0)
-                .bg(p.l1)
-                .border(1.0, p.outline)
-                .hover(move |s| s.bg(p.row_hover).border(1.0, p.outline_hover))
-                .active(move |s| s.bg(p.row_active))
-                .body_with_response(|ui| {
-                    ui.container(
-                        cpui::Style::default()
-                            .w(6.0)
-                            .h(6.0)
-                            .rounded(99.0)
-                            .bg(supply_dot),
-                    );
-                    ui.text(&supply_text)
-                        .text_size(FS_SUB)
-                        .font_medium()
-                        .tabular_nums(true)
-                        .text_color(p.text2);
-                });
-            if pill_resp.clicked() {
-                open_power = true;
+            // Only show the power-supply pill on battery-equipped devices
+            // (desktops without a battery are always on AC power).
+            if let Some(pct) = bat_pct {
+                let supply_text = if on_ac {
+                    t_args("home_supply_ac_pct", &[&pct.to_string()])
+                } else {
+                    t_args("home_supply_battery_pct", &[&pct.to_string()])
+                };
+                let low_bat = !on_ac && pct < threshold.max(15);
+                let warn_t = ui.animate_with(
+                    "home_supply_warn",
+                    if low_bat { 1.0 } else { 0.0 },
+                    decel(0.15, state.reduced_motion),
+                );
+                let supply_dot = p.success.mix(p.warning, warn_t);
+                let pill_resp = ui
+                    .row()
+                    .items_center()
+                    .gap(6.0)
+                    .px(10.0)
+                    .py(4.0)
+                    .rounded(99.0)
+                    .bg(p.l1)
+                    .border(1.0, p.outline)
+                    .hover(move |s| s.bg(p.row_hover).border(1.0, p.outline_hover))
+                    .active(move |s| s.bg(p.row_active))
+                    .body_with_response(|ui| {
+                        ui.container(
+                            cpui::Style::default()
+                                .w(6.0)
+                                .h(6.0)
+                                .rounded(99.0)
+                                .bg(supply_dot),
+                        );
+                        ui.text(&supply_text)
+                            .text_size(FS_SUB)
+                            .font_medium()
+                            .tabular_nums(true)
+                            .text_color(p.text2);
+                    });
+                ui.tooltip_with(&pill_resp, t_pub("tip_home_power_supply"));
+                if pill_resp.clicked() {
+                    open_power = true;
+                }
             }
         });
     if open_power {

@@ -1,7 +1,7 @@
 //! CandyKit v3.0 Mineral Cobalt design tokens mapped onto `cpui::Theme`,
 //! with synchronized palette interpolation and Decelerate motion curves.
 
-use cpui::{Color, FontSet, FontSpec, Locale, Motion, Theme};
+use cpui::{Color, FontSet, Locale, Motion, Theme};
 
 // ---- 6-Step Typography Scale (Spec §2.2) -----------------------------------
 pub const FS_PAGE: f32 = 18.0;
@@ -109,8 +109,8 @@ pub const LIGHT: CandyPalette = CandyPalette {
     l1: Color::hex(0xFFFFFF),
     l2: Color::hex(0xEAEFF5),
     l3: Color::hex(0xFFFFFF),
-    row_hover: Color::hex(0xF0F4FA),
-    row_active: Color::hex(0xE2E9F4),
+    row_hover: Color::hex(0xEAF0F8),
+    row_active: Color::hex(0xDCE6F4),
     menu_hover: Color::hex(0xEAEFF5),
     menu_active: Color::hex(0xDCE4F0),
     primary: Color::hex(0x2558D4),
@@ -196,8 +196,10 @@ pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
     Theme {
         background: p.l0,
         foreground: p.text1,
-        surface: p.l3,
-        muted: p.l2,
+        // Keep `surface < muted < secondary` in dark mode to match cpui's
+        // Outline/Ghost/Select hover progression (rest -> brighter hover -> pressed).
+        surface: if dark { Color::hex(0x1D212A) } else { p.l3 },
+        muted: if dark { Color::hex(0x282E3B) } else { p.l2 },
         muted_foreground: p.text2,
         border: p.outline,
         border_strong: p.outline_hover,
@@ -214,7 +216,7 @@ pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
         },
         accent_foreground: p.on_primary,
         secondary: if dark {
-            Color::hex(0x2A3140)
+            Color::hex(0x2E3646)
         } else {
             Color::hex(0xE2E8F2)
         },
@@ -230,7 +232,11 @@ pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
         } else {
             Color::hex(0x961D26)
         },
-        danger_foreground: Color::hex(0xFFFFFF),
+        danger_foreground: if dark {
+            Color::hex(0x26090D)
+        } else {
+            Color::hex(0xFFFFFF)
+        },
         success: p.success,
         success_foreground: if dark {
             Color::hex(0x0B1F17)
@@ -274,25 +280,14 @@ pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
     }
 }
 
-/// System-native font stack using direct paths / built-in `cpui-render` tables
-/// (never calling `FontSpec::Name`, which triggers a full `C:\Windows\Fonts`
-/// directory parse on Windows when file stems like `SegUIVar.ttf` / `msyh.ttc`
-/// do not match family names).
-pub fn candy_fonts() -> FontSet {
+/// System-native font stack matching Winc (`cpui-render` built-in Windows font
+/// tables: `segoeui.ttf` + `msyh.ttc` + `CascadiaMono.ttf` / `consola.ttf`).
+/// Forces `zh-cn` Han glyph variants only when the UI language is Simplified
+/// Chinese; English UI leaves `cjk_language` as `None` so Han characters in
+/// user paths or process names follow the OS locale.
+pub fn candy_fonts(chinese: bool) -> FontSet {
     let mut fonts = FontSet::default();
-    let dir = std::env::var_os("SystemRoot")
-        .or_else(|| std::env::var_os("windir"))
-        .map_or_else(
-            || std::path::PathBuf::from(r"C:\Windows"),
-            std::path::PathBuf::from,
-        )
-        .join("Fonts");
-    // Prefer Windows 11's variable Segoe UI by exact path (a single `stat`);
-    // on Windows 10 it is skipped immediately and falls through to
-    // `cpui-render`'s built-in `segoeui.ttf` + `msyh.ttc` + `CascadiaMono.ttf`
-    // / `consola.ttf` candidate tables.
-    fonts.ui = vec![FontSpec::Path(dir.join("SegUIVar.ttf"))];
-    fonts.cjk_language = Some("zh-CN".into());
+    fonts.cjk_language = chinese.then(|| "zh-cn".into());
     fonts
 }
 

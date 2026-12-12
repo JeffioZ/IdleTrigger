@@ -882,7 +882,12 @@ pub fn render_drawer(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                             .gap(8.0)
                             .pt(10.0)
                             .body(|ui| {
-                                if ui.button(t_pub("common_cancel")).small().clicked() {
+                                if ui
+                                    .button(t_pub("common_cancel"))
+                                    .outline()
+                                    .small()
+                                    .clicked()
+                                {
                                     request_close = true;
                                 }
                                 if ui.button(t_pub("common_save")).primary().small().clicked() {

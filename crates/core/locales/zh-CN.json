@@ -578,7 +578,6 @@
   "theme_solar_now": "当前 %s",
   "tray_idle_format": "%s 分钟后%s",
   "home_title": "概览",
-  "home_supply_ac": "交流供电",
   "home_supply_ac_pct": "交流供电 · %d%%",
   "home_supply_battery_pct": "电池供电 · %d%%",
   "home_policy_label": "电源策略",
@@ -593,5 +592,6 @@
   "settings_reset_confirm_title": "恢复默认设置",
   "settings_reset_confirm_body": "还原所有默认设置，并取消窗口置顶、关闭开机自启。\n\n自动任务、自定义右键规则、原外观备份和 Win11 经典右键菜单都会保留；原配置会先备份为 .bak 文件。",
   "settings_reset_done": "已恢复默认设置",
-  "settings_reset_autostart_warn": "已恢复默认设置，但开机自启未能关闭"
+  "settings_reset_autostart_warn": "已恢复默认设置，但开机自启未能关闭",
+  "tip_home_power_supply": "前往电源管理"
 }

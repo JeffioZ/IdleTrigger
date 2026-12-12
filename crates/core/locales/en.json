@@ -578,7 +578,6 @@
   "theme_solar_now": "Now %s",
   "tray_idle_format": "%sm · %s",
   "home_title": "Overview",
-  "home_supply_ac": "AC Power",
   "home_supply_ac_pct": "AC · %d%%",
   "home_supply_battery_pct": "Battery · %d%%",
   "home_policy_label": "Policy",
@@ -593,5 +592,6 @@
   "settings_reset_confirm_title": "Reset to default settings?",
   "settings_reset_confirm_body": "Restore default settings, unpin the window, and disable auto-start.\n\nYour automation tasks, custom context-menu rules, appearance backup, and Win11 classic menu are kept. The current config is backed up as .bak first.",
   "settings_reset_done": "Settings restored to defaults",
-  "settings_reset_autostart_warn": "Settings restored, but failed to turn off auto-start"
+  "settings_reset_autostart_warn": "Settings restored, but failed to turn off auto-start",
+  "tip_home_power_supply": "Open Power Management"
 }

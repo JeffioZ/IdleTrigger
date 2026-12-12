@@ -173,7 +173,7 @@ pub fn run(start_visible: bool) {
             Appearance::Light
         })
         .locale(candy_locale(chinese))
-        .fonts(candy_fonts());
+        .fonts(candy_fonts(chinese));
 
     let app = CandyKitApp {
         state: UiState::new(initial_pinned),
@@ -213,7 +213,7 @@ impl CandyKitApp {
                 Appearance::Light
             })
             .locale(candy_locale(self.state.chinese))
-            .fonts(candy_fonts())
+            .fonts(candy_fonts(self.state.chinese))
     }
 
     fn open_or_focus_main(&mut self, app: &mut AppControl<'_>) {
@@ -850,18 +850,27 @@ fn render_topbar(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
             });
 
             ui.row().items_center().gap(4.0).body(|ui| {
-                if let Some(ver) = &stable_update_ver
-                    && ui
-                        .button(t_args("title_update_pill", &[ver]))
-                        .primary()
-                        .small()
-                        .clicked()
-                {
-                    state.open_update(UpdateModal {
-                        version: ver.clone(),
-                        prerelease: false,
-                        offer: None,
+                if let Some(ver) = &stable_update_ver {
+                    let mut upd_th = ui.theme();
+                    upd_th.secondary = p.primary_container;
+                    upd_th.secondary_foreground = p.on_primary_container;
+                    let mut open_upd = false;
+                    ui.with_theme_body(upd_th, |ui| {
+                        if ui
+                            .button(t_args("title_update_pill", &[ver]))
+                            .small()
+                            .clicked()
+                        {
+                            open_upd = true;
+                        }
                     });
+                    if open_upd {
+                        state.open_update(UpdateModal {
+                            version: ver.clone(),
+                            prerelease: false,
+                            offer: None,
+                        });
+                    }
                 }
 
                 // Native cpui always-on-top pin button (always Ghost — no resting
@@ -1133,7 +1142,7 @@ fn render_update_modal(ui: &mut Ui<'_>, p: &CandyPalette, state: &mut UiState) {
                         } else {
                             t_pub("update_later")
                         };
-                        if ui.button(later_lbl).small().clicked() {
+                        if ui.button(later_lbl).outline().small().clicked() {
                             dismiss = true;
                         }
                         let ok_lbl = if let Some(pct) = downloading_pct {

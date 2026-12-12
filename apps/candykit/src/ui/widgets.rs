@@ -622,7 +622,9 @@ pub fn day_chip(
     chip_button(ui, key, p, label, active, None, false, reduced_motion)
 }
 
-/// Smoothly expanding/collapsing `cpui::Alert` paused banner (`220ms`/`170ms`).
+/// Smoothly expanding/collapsing `cpui::Alert` paused banner (`160ms` in /
+/// `120ms` out), borrowing Winc's staged content reveal so clipped text never
+/// flashes mid-expand or mid-collapse.
 pub fn animated_paused_banner(
     ui: &mut Ui<'_>,
     key: impl Hash,
@@ -631,7 +633,7 @@ pub fn animated_paused_banner(
     text: &str,
     reduced_motion: bool,
 ) {
-    let dur = if show { 0.22 } else { 0.17 };
+    let dur = if show { 0.16 } else { 0.12 };
     let t = ui.animate_with(
         ("paused_banner", key),
         if show { 1.0 } else { 0.0 },
@@ -640,11 +642,13 @@ pub fn animated_paused_banner(
     if t <= 0.01 {
         return;
     }
+    let x = ((t - 0.55) / 0.45).clamp(0.0, 1.0);
+    let reveal = x * x * (3.0 - 2.0 * x);
     ui.column()
         .w_fill()
         .h(42.0 * t)
         .mb(10.0 * t)
-        .opacity(t)
+        .opacity(reveal)
         .overflow_hidden()
         .body(|ui| {
             ui.alert(text);
@@ -907,6 +911,7 @@ pub enum MenuChoice<V> {
     },
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn menu_select<V: PartialEq + Clone>(
     ui: &mut Ui<'_>,
     _p: &CandyPalette,
@@ -914,50 +919,75 @@ pub fn menu_select<V: PartialEq + Clone>(
     current_value: &V,
     choices: &[MenuChoice<V>],
     width: Sizing,
+    disabled: bool,
     tip: Option<&str>,
 ) -> Option<V> {
-    let mut btn = ui
-        .button(current_label)
-        .outline()
-        .small()
+    let th = ui.theme();
+    let mut row = ui
+        .row()
         .w(width)
-        .icon_end(IconName::ChevronDown);
+        .h(th.control_height_sm)
+        .px(10.0)
+        .gap(8.0)
+        .rounded(th.radius)
+        .bg(th.surface)
+        .border(1.0, th.border_strong)
+        .items_center()
+        .justify_between();
+    if disabled {
+        row = row.disabled(true).opacity(th.disabled_opacity);
+    } else {
+        row = row
+            .hover(move |s| s.bg(th.muted))
+            .active(move |s| s.bg(th.muted.mix(th.foreground, 0.06)));
+    }
+    let trigger = row.body_with_response(|ui| {
+        ui.text(current_label)
+            .text_size(FS_CTRL)
+            .text_color(th.foreground)
+            .w(Sizing::FILL)
+            .truncate();
+        ui.icon(IconName::ChevronDown)
+            .size(12.0)
+            .text_color(th.muted_foreground);
+    });
     if let Some(t) = tip
         && !t.is_empty()
     {
-        btn = btn.tooltip(t);
+        ui.tooltip_with(&trigger, t);
     }
-    let trigger = btn.response();
     let mut picked: Option<V> = None;
-    ui.dropdown_menu(&trigger)
-        .side(Side::Bottom)
-        .align(Align::End)
-        .children(|ui| {
-            for choice in choices {
-                match choice {
-                    MenuChoice::Sep => ui.menu_separator(),
-                    MenuChoice::Option { value, label } => {
-                        let is_sel = value == current_value;
-                        if ui.menu_item(label).checked(is_sel).clicked() {
-                            picked = Some(value.clone());
+    if !disabled {
+        ui.dropdown_menu(&trigger)
+            .side(Side::Bottom)
+            .align(Align::End)
+            .children(|ui| {
+                for choice in choices {
+                    match choice {
+                        MenuChoice::Sep => ui.menu_separator(),
+                        MenuChoice::Option { value, label } => {
+                            let is_sel = value == current_value;
+                            if ui.menu_item(label).checked(is_sel).clicked() {
+                                picked = Some(value.clone());
+                            }
                         }
-                    }
-                    MenuChoice::Action {
-                        value,
-                        label,
-                        danger,
-                    } => {
-                        let mut item = ui.menu_item(label);
-                        if *danger {
-                            item = item.danger();
-                        }
-                        if item.clicked() {
-                            picked = Some(value.clone());
+                        MenuChoice::Action {
+                            value,
+                            label,
+                            danger,
+                        } => {
+                            let mut item = ui.menu_item(label);
+                            if *danger {
+                                item = item.danger();
+                            }
+                            if item.clicked() {
+                                picked = Some(value.clone());
+                            }
                         }
                     }
                 }
-            }
-        });
+            });
+    }
     picked
 }
 
@@ -1018,7 +1048,11 @@ pub fn ghost_icon_btn(
 ) -> bool {
     if danger && !disabled {
         let mut th = ui.theme();
-        th.muted = p.error_bg;
+        th.muted = if p.dark {
+            Color::hex(0x452229)
+        } else {
+            p.error_bg
+        };
         let mut clicked = false;
         ui.with_theme_body(th, |ui| {
             clicked = ui

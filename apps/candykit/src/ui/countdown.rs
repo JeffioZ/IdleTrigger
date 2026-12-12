@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::ui::tokens::{
-    CandyPalette, FS_CTRL, FS_SUB, build_cpui_theme, candy_fonts, candy_locale,
+    CandyPalette, DARK, FS_CTRL, FS_SUB, LIGHT, build_cpui_theme, candy_fonts, candy_locale,
 };
 use crate::ui::widgets::{ContainerDynExt, UiDynExt, ghost_icon_btn};
 
@@ -77,8 +77,8 @@ fn card_height() -> f32 {
 pub fn window_options(dark: bool, reduced_motion: bool, chinese: bool) -> Options {
     let mut light_t = build_cpui_theme(false, reduced_motion);
     let mut dark_t = build_cpui_theme(true, reduced_motion);
-    light_t.background = light_t.surface;
-    dark_t.background = dark_t.surface;
+    light_t.background = LIGHT.l3;
+    dark_t.background = DARK.l3;
 
     Options::new("CandyKit")
         .size(CARD_W, card_height())
@@ -95,7 +95,7 @@ pub fn window_options(dark: bool, reduced_motion: bool, chinese: bool) -> Option
             cpui::Appearance::Light
         })
         .locale(candy_locale(chinese))
-        .fonts(candy_fonts())
+        .fonts(candy_fonts(chinese))
 }
 
 /// Renders the countdown popup card. Returns `true` when the window should close.
