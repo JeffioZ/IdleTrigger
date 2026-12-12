@@ -187,6 +187,53 @@ pub fn draw_brand_logo(ui: &mut Ui<'_>, size: f32, dark_t: f32) {
     });
 }
 
+/// Builds monotonic 24-hour solar gradient stops with a continuous sunlit
+/// daytime plateau and crisp twilight transitions centered directly on
+/// `rise_frac` and `set_frac` (handles both standard and inverted schedules
+/// without complementary blue-to-yellow RGB mud).
+fn solar_gradient_stops(pal: CandyPalette, rise_frac: f32, set_frac: f32) -> [ColorStop; 9] {
+    let day_edge = pal.solar_day.mix(pal.solar_dawn, 0.22);
+    let (lo, hi, outer, inner_edge, inner_peak) = if rise_frac <= set_frac {
+        (
+            rise_frac,
+            set_frac,
+            pal.solar_night,
+            day_edge,
+            pal.solar_day,
+        )
+    } else {
+        (
+            set_frac,
+            rise_frac,
+            day_edge,
+            pal.solar_night,
+            pal.solar_night,
+        )
+    };
+    let lo = lo.clamp(0.01, 0.95);
+    let hi = hi.clamp((lo + 0.04).min(0.99), 0.99);
+    let span = hi - lo;
+    // Wide enough (~14 entries of cpui-render's 256-bin gradient LUT) to avoid
+    // visible vertical stair-stepping while keeping transitions anchored on lo/hi.
+    let trans = (span * 0.22).min(0.055);
+    let mid = (lo + hi) * 0.5;
+    let out_l = (lo - trans).clamp(0.0, lo);
+    let in_l = (lo + trans * 1.35).min(mid);
+    let in_r = (hi - trans * 1.35).max(mid);
+    let out_r = (hi + trans).clamp(hi, 1.0);
+    [
+        ColorStop::new(outer, 0.0),
+        ColorStop::new(outer, out_l),
+        ColorStop::new(pal.solar_dawn, lo),
+        ColorStop::new(inner_edge, in_l),
+        ColorStop::new(inner_peak, mid),
+        ColorStop::new(inner_edge, in_r),
+        ColorStop::new(pal.solar_dawn, hi),
+        ColorStop::new(outer, out_r),
+        ColorStop::new(outer, 1.0),
+    ]
+}
+
 /// Draws the 24-hour read-only solar timeline with precision ticks and a
 /// smoothly gliding vertical needle (`320ms Decelerate`, Spec §4.2).
 #[allow(clippy::too_many_arguments)]
@@ -217,26 +264,13 @@ pub fn draw_solar_timeline(
     );
     let now_text = crate::t_args("theme_solar_now", &[&now_hhmm]);
 
-    let resp = ui.canvas(Sizing::FILL, 62.0).paint(move |painter| {
+    let resp = ui.canvas(Sizing::FILL, 64.0).paint(move |painter| {
         let (w, _h) = painter.size();
-        let bar_y = 24.0;
+        let bar_y = 26.0;
         let bar_h = 8.0;
         let bar_rect = Rect::new(0.0, bar_y, w, bar_h);
 
-        let dawn_l = (rise_frac - 0.04).clamp(0.02, 0.45);
-        let dawn_r = (rise_frac + 0.04).clamp(dawn_l + 0.01, 0.55);
-        let dusk_l = (set_frac - 0.04).clamp(0.45, 0.96);
-        let dusk_r = (set_frac + 0.04).clamp(dusk_l + 0.01, 0.98);
-        let mid = ((dawn_r + dusk_l) * 0.5).clamp(dawn_r + 0.01, dusk_l - 0.01);
-        let stops = [
-            ColorStop::new(pal.solar_night, 0.0),
-            ColorStop::new(pal.solar_night, dawn_l),
-            ColorStop::new(pal.solar_dawn, dawn_r),
-            ColorStop::new(pal.solar_day, mid),
-            ColorStop::new(pal.solar_dawn, dusk_l),
-            ColorStop::new(pal.solar_night, dusk_r),
-            ColorStop::new(pal.solar_night, 1.0),
-        ];
+        let stops = solar_gradient_stops(pal, rise_frac, set_frac);
         painter.fill_gradient(bar_rect, 4.0, GradientShape::Linear(90.0), &stops);
 
         let nx = (now_frac * w).clamp(4.0, (w - 4.0).max(4.0));
@@ -248,10 +282,10 @@ pub fn draw_solar_timeline(
         );
 
         let tag_font = Font::ui(10.5).weight(FontWeight::SEMIBOLD).tabular_nums();
-        let tw = painter.measure(tag_font, &now_text) + 12.0;
+        let tw = painter.measure(tag_font, &now_text) + 14.0;
         let tx = (nx - tw * 0.5).clamp(0.0, (w - tw).max(0.0));
-        painter.rounded(Rect::new(tx, 1.0, tw, 17.0), 5.0, pal.primary);
-        painter.text(tag_font, (tx + 6.0, 2.5), &now_text, pal.on_primary);
+        painter.rounded(Rect::new(tx, 0.0, tw, 18.0), 9.0, pal.primary);
+        painter.text(tag_font, (tx + 7.0, 1.5), &now_text, pal.on_primary);
 
         let tick_y = bar_y + bar_h + 6.0;
         for i in 0..=12 {
@@ -316,20 +350,7 @@ pub fn draw_solar_micro_bar(
         let bar_h = 6.0;
         let bar_rect = Rect::new(0.0, bar_y, w, bar_h);
 
-        let dawn_l = (rise_frac - 0.04).clamp(0.02, 0.45);
-        let dawn_r = (rise_frac + 0.04).clamp(dawn_l + 0.01, 0.55);
-        let dusk_l = (set_frac - 0.04).clamp(0.45, 0.96);
-        let dusk_r = (set_frac + 0.04).clamp(dusk_l + 0.01, 0.98);
-        let mid = ((dawn_r + dusk_l) * 0.5).clamp(dawn_r + 0.01, dusk_l - 0.01);
-        let stops = [
-            ColorStop::new(pal.solar_night, 0.0),
-            ColorStop::new(pal.solar_night, dawn_l),
-            ColorStop::new(pal.solar_dawn, dawn_r),
-            ColorStop::new(pal.solar_day, mid),
-            ColorStop::new(pal.solar_dawn, dusk_l),
-            ColorStop::new(pal.solar_night, dusk_r),
-            ColorStop::new(pal.solar_night, 1.0),
-        ];
+        let stops = solar_gradient_stops(pal, rise_frac, set_frac);
         painter.fill_gradient(bar_rect, 3.0, GradientShape::Linear(90.0), &stops);
 
         let nx = (now_frac * w).clamp(3.0, (w - 3.0).max(3.0));
