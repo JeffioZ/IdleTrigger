@@ -2,6 +2,7 @@
 //! menu, event bridge, navigation rail, custom draggable topbar, unified update
 //! modal, confirm dialogs, toast host, and 2-tier idle memory reclamation.
 
+pub mod countdown;
 pub mod pages;
 pub mod state;
 pub mod tokens;
@@ -112,6 +113,14 @@ pub fn show_tray_menu(cursor_px: (i32, i32), work_area_px: (i32, i32, i32, i32),
         work_area_px,
         dpi,
     });
+}
+
+pub fn open_countdown(kind: countdown::CountdownKind) {
+    send_cmd(UiCmd::OpenCountdown(kind));
+}
+
+pub fn close_countdown(kind: countdown::CountdownKind) {
+    send_cmd(UiCmd::CloseCountdown(kind));
 }
 
 pub fn notify_refresh() {
@@ -261,6 +270,16 @@ impl App for CandyKitApp {
             self.state.tray_menu = None;
             return true;
         }
+        if window == countdown::window_key(countdown::CountdownKind::Idle) {
+            self.state.idle_countdown_chrome_dark = None;
+            crate::warning::cancel_warning("user");
+            return true;
+        }
+        if window == countdown::window_key(countdown::CountdownKind::Action) {
+            self.state.action_countdown_chrome_dark = None;
+            crate::popups::cancel_action();
+            return true;
+        }
         true
     }
 
@@ -273,14 +292,27 @@ impl App for CandyKitApp {
             }
         }
 
-        // If tray menu just closed and NO cpui windows remain alive, immediately
-        // trim freed working-set pages back to the OS!
+        // If a secondary popup just closed and NO cpui windows remain alive,
+        // immediately trim freed working-set pages back to the OS.
         let tray_win = tray_menu::tray_window_key();
+        let idle_win = countdown::window_key(countdown::CountdownKind::Idle);
+        let action_win = countdown::window_key(countdown::CountdownKind::Action);
+        let mut secondary_closed = false;
         if self.state.tray_menu.is_some() && !app.windows().contains(&tray_win) {
             self.state.tray_menu = None;
-            if app.windows().is_empty() {
-                trim_working_set();
-            }
+            secondary_closed = true;
+        }
+        if self.state.idle_countdown_chrome_dark.is_some() && !app.windows().contains(&idle_win) {
+            self.state.idle_countdown_chrome_dark = None;
+            secondary_closed = true;
+        }
+        if self.state.action_countdown_chrome_dark.is_some() && !app.windows().contains(&action_win)
+        {
+            self.state.action_countdown_chrome_dark = None;
+            secondary_closed = true;
+        }
+        if secondary_closed && app.windows().is_empty() {
+            trim_working_set();
         }
 
         let cmds: Vec<UiCmd> = {
@@ -331,6 +363,46 @@ impl App for CandyKitApp {
                     );
                     app.open_window(tray_win, opts);
                 }
+                UiCmd::OpenCountdown(kind) => {
+                    let key = countdown::window_key(kind);
+                    self.state.dark = crate::theme::is_dark();
+                    self.state.reduced_motion = !crate::popups::client_area_animations();
+                    self.state.chinese = crate::i18n_is_chinese();
+                    if app.windows().contains(&key) {
+                        app.close_window(key);
+                    }
+                    match kind {
+                        countdown::CountdownKind::Idle => {
+                            self.state.idle_countdown_chrome_dark = None;
+                        }
+                        countdown::CountdownKind::Action => {
+                            self.state.action_countdown_chrome_dark = None;
+                        }
+                    }
+                    let opts = countdown::window_options(
+                        self.state.dark,
+                        self.state.reduced_motion,
+                        self.state.chinese,
+                    );
+                    app.open_window(key, opts);
+                }
+                UiCmd::CloseCountdown(kind) => {
+                    let key = countdown::window_key(kind);
+                    if app.windows().contains(&key) {
+                        app.close_window(key);
+                    }
+                    match kind {
+                        countdown::CountdownKind::Idle => {
+                            self.state.idle_countdown_chrome_dark = None;
+                        }
+                        countdown::CountdownKind::Action => {
+                            self.state.action_countdown_chrome_dark = None;
+                        }
+                    }
+                    if app.windows().is_empty() {
+                        trim_working_set();
+                    }
+                }
                 UiCmd::Refresh => {
                     let now_chinese = crate::i18n_is_chinese();
                     if now_chinese != self.state.chinese {
@@ -374,7 +446,9 @@ impl App for CandyKitApp {
                         app.close_window(Window::MAIN);
                         self.state.hwnd_configured = false;
                         self.state.release_transient_caches();
-                        trim_working_set();
+                        if app.windows().is_empty() {
+                            trim_working_set();
+                        }
                         crate::log_line("reclaimed idle UI resources in tray mode");
                     }
                 }
@@ -389,29 +463,8 @@ impl App for CandyKitApp {
     }
 
     fn ui(&mut self, ui: &mut Ui<'_>) {
-        // Dispatch secondary custom tray-menu window
-        if ui.window() == tray_menu::tray_window_key() {
-            let p = if self.state.dark { DARK } else { LIGHT };
-            let should_close = if let Some(menu) = self.state.tray_menu.as_mut() {
-                tray_menu::render(ui, &p, menu, self.state.dark)
-            } else {
-                true
-            };
-            if should_close {
-                self.state.tray_menu = None;
-                ui.close_window();
-            }
-            return;
-        }
-
-        // ---- Main Window (`Window::MAIN`) ----------------------------------
-        sync_native_window_chrome(ui, &mut self.state);
-
-        let (lw, lh) = ui.window_size();
-        if lw >= MIN_W && lh >= MIN_H {
-            self.state.last_window_size = (lw.round() as u32, lh.round() as u32);
-        }
-
+        // Keep shared cpui themes/appearance/locale synced even when only a
+        // secondary window (tray menu or countdown card) is currently alive.
         if self.state.theme_dirty {
             self.state.theme_dirty = false;
             ui.set_themes(
@@ -427,6 +480,61 @@ impl App for CandyKitApp {
         if self.state.locale_dirty {
             self.state.locale_dirty = false;
             ui.set_locale(candy_locale(self.state.chinese));
+        }
+
+        // Dispatch secondary custom tray-menu window
+        if ui.window() == tray_menu::tray_window_key() {
+            let p = if self.state.dark { DARK } else { LIGHT };
+            let should_close = if let Some(menu) = self.state.tray_menu.as_mut() {
+                tray_menu::render(ui, &p, menu, self.state.dark)
+            } else {
+                true
+            };
+            if should_close {
+                self.state.tray_menu = None;
+                ui.close_window();
+            }
+            return;
+        }
+
+        // Dispatch unified non-activating countdown warning windows
+        if ui.window() == countdown::window_key(countdown::CountdownKind::Idle) {
+            let p = if self.state.dark { DARK } else { LIGHT };
+            if countdown::render(
+                ui,
+                &p,
+                countdown::CountdownKind::Idle,
+                &mut self.state.idle_countdown_chrome_dark,
+                self.state.dark,
+                self.state.reduced_motion,
+            ) {
+                self.state.idle_countdown_chrome_dark = None;
+                ui.close_window();
+            }
+            return;
+        }
+        if ui.window() == countdown::window_key(countdown::CountdownKind::Action) {
+            let p = if self.state.dark { DARK } else { LIGHT };
+            if countdown::render(
+                ui,
+                &p,
+                countdown::CountdownKind::Action,
+                &mut self.state.action_countdown_chrome_dark,
+                self.state.dark,
+                self.state.reduced_motion,
+            ) {
+                self.state.action_countdown_chrome_dark = None;
+                ui.close_window();
+            }
+            return;
+        }
+
+        // ---- Main Window (`Window::MAIN`) ----------------------------------
+        sync_native_window_chrome(ui, &mut self.state);
+
+        let (lw, lh) = ui.window_size();
+        if lw >= MIN_W && lh >= MIN_H {
+            self.state.last_window_size = (lw.round() as u32, lh.round() as u32);
         }
 
         for key in self.state.open_dialog_queue.drain(..) {
@@ -1097,8 +1205,12 @@ fn sync_native_window_chrome(ui: &Ui<'_>, state: &mut UiState) {
     }
 
     if !state.hwnd_configured || state.last_border_dark != Some(state.dark) {
+        let first_configure = !state.hwnd_configured;
         state.hwnd_configured = true;
         state.last_border_dark = Some(state.dark);
+        if first_configure {
+            install_dpi_drag_subclass(hwnd);
+        }
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::GCLP_HBRBACKGROUND;
             #[cfg(target_pointer_width = "64")]
@@ -1218,4 +1330,91 @@ fn apply_window_pinned(ui: &Ui<'_>, state: &mut UiState) {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
     }
+}
+
+const DPI_DRAG_SUBCLASS_ID: usize = 0x434B_4450; // "CKDP"
+
+thread_local! {
+    /// HWND currently inside a modal move/size loop (`WM_ENTERSIZEMOVE`..`WM_EXITSIZEMOVE`).
+    static DPI_MOVING_HWND: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+    /// System-suggested outer top-left `(hwnd, x, y)` captured during `WM_DPICHANGED`.
+    static DPI_SUGGESTED_POS: std::cell::Cell<Option<(isize, i32, i32)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+fn install_dpi_drag_subclass(hwnd: HWND) {
+    unsafe {
+        let _ = windows::Win32::UI::Shell::SetWindowSubclass(
+            hwnd,
+            Some(dpi_drag_subclass),
+            DPI_DRAG_SUBCLASS_ID,
+            0,
+        );
+    }
+}
+
+/// Preserves Windows' suggested outer window origin during mixed-DPI monitor
+/// drags (matching Winc's `windows/dpi.rs` fix for `winit 0.30`'s
+/// `WM_DPICHANGED` ping-pong / runaway window growth).
+unsafe extern "system" fn dpi_drag_subclass(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    _data: usize,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SWP_NOMOVE, WINDOWPOS, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_NCDESTROY,
+        WM_WINDOWPOSCHANGING,
+    };
+
+    let raw = hwnd.0 as isize;
+    match msg {
+        WM_ENTERSIZEMOVE => {
+            DPI_MOVING_HWND.set(raw);
+        }
+        WM_EXITSIZEMOVE => {
+            if DPI_MOVING_HWND.get() == raw {
+                DPI_MOVING_HWND.set(0);
+            }
+        }
+        WM_WINDOWPOSCHANGING => {
+            if let Some((owner, x, y)) = DPI_SUGGESTED_POS.get()
+                && owner == raw
+                && lparam.0 != 0
+            {
+                let pos = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+                if (pos.flags & SWP_NOMOVE).0 == 0 {
+                    pos.x = x;
+                    pos.y = y;
+                }
+            }
+        }
+        WM_DPICHANGED if DPI_MOVING_HWND.get() == raw && lparam.0 != 0 => {
+            let rect = unsafe { *(lparam.0 as *const RECT) };
+            let outer = DPI_SUGGESTED_POS.replace(Some((raw, rect.left, rect.top)));
+            let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+            DPI_SUGGESTED_POS.set(outer);
+            return result;
+        }
+        WM_NCDESTROY => {
+            if DPI_MOVING_HWND.get() == raw {
+                DPI_MOVING_HWND.set(0);
+            }
+            if DPI_SUGGESTED_POS
+                .get()
+                .is_some_and(|(owner, _, _)| owner == raw)
+            {
+                DPI_SUGGESTED_POS.set(None);
+            }
+            unsafe {
+                let _ = RemoveWindowSubclass(hwnd, Some(dpi_drag_subclass), id);
+            }
+        }
+        _ => {}
+    }
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }

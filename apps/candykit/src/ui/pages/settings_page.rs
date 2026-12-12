@@ -36,7 +36,7 @@ const CORE_DEPS: &[OpenSourceDep] = &[
     OpenSourceDep {
         name: "cpui",
         version: "0.2.1",
-        license: "MIT / Apache-2.0",
+        license: "Apache-2.0",
         desc_key: "lic_desc_cpui",
         url: "https://github.com/DEEIX-AI/cpui",
     },
@@ -49,14 +49,14 @@ const CORE_DEPS: &[OpenSourceDep] = &[
     },
     OpenSourceDep {
         name: "serde",
-        version: "1.0.229",
+        version: "1.0.230",
         license: "MIT / Apache-2.0",
         desc_key: "lic_desc_serde",
         url: "https://github.com/serde-rs/serde",
     },
     OpenSourceDep {
         name: "serde_json",
-        version: "1.0.154",
+        version: "1.0.157",
         license: "MIT / Apache-2.0",
         desc_key: "lic_desc_serde_json",
         url: "https://github.com/serde-rs/json",

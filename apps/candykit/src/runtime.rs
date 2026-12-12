@@ -14,7 +14,7 @@ use candykit_core::config;
 mod config_state {
     use super::*;
     pub(crate) static CONFIG: Mutex<Option<config::Config>> = Mutex::new(None);
-    pub(crate) static CONFIG_DOC: Mutex<Option<toml_edit::DocumentMut>> = Mutex::new(None);
+    pub(crate) static CONFIG_DOC: Mutex<Option<candykit_core::DocumentMut>> = Mutex::new(None);
     pub(crate) static CONFIG_WRITER: Mutex<()> = Mutex::new(());
     pub(crate) static CONFIG_SOURCE: Mutex<Option<String>> = Mutex::new(None);
     pub(crate) static CONFIG_LOAD_FAILED: AtomicBool = AtomicBool::new(false);
@@ -37,7 +37,7 @@ pub(crate) fn config_writer() -> std::sync::MutexGuard<'static, ()> {
 pub(crate) fn config_snapshot() -> Option<config::Config> {
     lock(&CONFIG).clone()
 }
-pub(crate) fn config_document() -> Option<toml_edit::DocumentMut> {
+pub(crate) fn config_document() -> Option<candykit_core::DocumentMut> {
     lock(&CONFIG_DOC).clone()
 }
 pub(crate) fn config_path() -> Option<PathBuf> {
@@ -224,7 +224,7 @@ pub(crate) fn sync_logging() {
 pub(crate) static LAST_RELOAD_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 pub(crate) fn commit_config(
-    edit: impl FnOnce(&mut config::Config, &mut toml_edit::DocumentMut) -> Result<(), String>,
+    edit: impl FnOnce(&mut config::Config, &mut candykit_core::DocumentMut) -> Result<(), String>,
 ) -> Result<(), String> {
     let writer = lock(&CONFIG_WRITER);
     if CONFIG_LOAD_FAILED.load(Ordering::SeqCst) {

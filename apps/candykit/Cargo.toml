@@ -23,7 +23,6 @@ path = "build_version.rs"
 [dependencies]
 candykit-core = { workspace = true }
 cpui = { workspace = true }
-toml_edit = { workspace = true }
 serde_json = { workspace = true }
 windows = { workspace = true }
 windows-core = { workspace = true }

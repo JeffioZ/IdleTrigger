@@ -195,6 +195,8 @@ pub enum UiCmd {
         work_area_px: (i32, i32, i32, i32),
         dpi: u32,
     },
+    OpenCountdown(crate::ui::countdown::CountdownKind),
+    CloseCountdown(crate::ui::countdown::CountdownKind),
     Refresh,
     ThemeChanged,
     OpenUpdateOffer(UpdateOffer),
@@ -281,6 +283,9 @@ pub struct UiState {
     pub rail_flip: bool,
     /// Custom `cpui` tray right-click menu state while open.
     pub tray_menu: Option<TrayMenuState>,
+    /// Chrome theme sync state for active `cpui` countdown popup windows.
+    pub idle_countdown_chrome_dark: Option<bool>,
+    pub action_countdown_chrome_dark: Option<bool>,
 }
 
 impl UiState {
@@ -333,6 +338,8 @@ impl UiState {
             rail_shown_y: initial_rail_y,
             rail_flip: false,
             tray_menu: None,
+            idle_countdown_chrome_dark: None,
+            action_countdown_chrome_dark: None,
         }
     }
 

@@ -1386,7 +1386,7 @@ mod runtime_tests {
             "[[automation_rules]]\n{}",
             toml_body.replace("[[processes]]", "[[automation_rules.processes]]")
         );
-        let doc: toml_edit::DocumentMut = wrapped.parse().unwrap();
+        let doc: candykit_core::DocumentMut = wrapped.parse().unwrap();
         let (mut rules, _) = candykit_core::rule_document::read(&doc).unwrap();
         rules.remove(0)
     }
@@ -1812,7 +1812,7 @@ executable = "missing.exe"
         let previous_issues = std::mem::take(&mut *crate::runtime::lock(&ISSUES));
         let previous_overrides = std::mem::take(&mut *crate::runtime::lock(&OVERRIDES));
 
-        let document = |text: &str| text.parse::<toml_edit::DocumentMut>().unwrap();
+        let document = |text: &str| text.parse::<candykit_core::DocumentMut>().unwrap();
         let first = document(
             r#"
 [[automation_rules]]

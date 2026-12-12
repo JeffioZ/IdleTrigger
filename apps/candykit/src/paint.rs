@@ -1,27 +1,19 @@
-//! Minimal GDI+ antialiased rounded-rectangle & button painter used exclusively
-//! by the retained Win32 countdown warning cards and lock-key HUD.
+//! Minimal GDI+ antialiased vector text painter used exclusively by the
+//! retained Win32 layered lock-key HUD (`popups.rs`).
 
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{COLORREF, RECT};
-use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DT_CENTER, DT_SINGLELINE, DT_VCENTER, DeleteObject, DrawTextW, FillRect, HDC,
-    HFONT, HGDIOBJ, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
-};
+use windows::Win32::Graphics::Gdi::HDC;
 use windows::Win32::Graphics::GdiPlus::{
-    FillModeAlternate, GdipAddPathArcI, GdipClosePathFigure, GdipCreateFontFromLogfontW,
-    GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill, GdipCreateStringFormat,
-    GdipDeleteBrush, GdipDeleteFont, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen,
-    GdipDeleteStringFormat, GdipDrawPath, GdipDrawString, GdipFillPath, GdipMeasureString,
-    GdipSetPixelOffsetMode, GdipSetSmoothingMode, GdipSetStringFormatAlign,
+    GdipCreateFontFromLogfontW, GdipCreateFromHDC, GdipCreateSolidFill, GdipCreateStringFormat,
+    GdipDeleteBrush, GdipDeleteFont, GdipDeleteGraphics, GdipDeleteStringFormat, GdipDrawString,
+    GdipMeasureString, GdipSetPixelOffsetMode, GdipSetSmoothingMode, GdipSetStringFormatAlign,
     GdipSetStringFormatLineAlign, GdipSetTextRenderingHint, GdiplusStartup, GdiplusStartupInput,
-    GpBrush, GpFont, GpGraphics, GpPath, GpPen, GpSolidFill, GpStringFormat,
-    PixelOffsetModeHighQuality, RectF, SmoothingModeAntiAlias, Status, StringAlignmentCenter,
-    StringAlignmentNear, TextRenderingHintAntiAlias, UnitPixel,
+    GpBrush, GpFont, GpGraphics, GpSolidFill, GpStringFormat, PixelOffsetModeHighQuality, RectF,
+    SmoothingModeAntiAlias, Status, StringAlignmentCenter, StringAlignmentNear,
+    TextRenderingHintAntiAlias,
 };
 use windows::core::PCWSTR;
-
-use crate::theme::Palette;
 
 static GDIPLUS_READY: OnceLock<bool> = OnceLock::new();
 
@@ -41,107 +33,6 @@ fn argb(colorref: u32) -> u32 {
     let g = (colorref >> 8) & 0xFF;
     let b = (colorref >> 16) & 0xFF;
     0xFF00_0000 | (r << 16) | (g << 8) | b
-}
-
-pub fn fill_rect(dc: HDC, rect: &RECT, color: u32) {
-    unsafe {
-        let brush = CreateSolidBrush(COLORREF(color));
-        let _ = FillRect(dc, rect, brush);
-        let _ = DeleteObject(HGDIOBJ(brush.0));
-    }
-}
-
-/// Draws an antialiased rounded rectangle with GDI+. Falls back to plain GDI
-/// fill when GDI+ cannot start.
-pub fn fill_rounded_rect(dc: HDC, rect: &RECT, radius: i32, fill: u32, border: u32) {
-    let w = rect.right - rect.left;
-    let h = rect.bottom - rect.top;
-    if w <= 0 || h <= 0 {
-        return;
-    }
-    if !ensure_gdiplus() {
-        fill_rect(dc, rect, fill);
-        return;
-    }
-    unsafe {
-        let mut g: *mut GpGraphics = std::ptr::null_mut();
-        if GdipCreateFromHDC(dc, &mut g) != Status(0) || g.is_null() {
-            fill_rect(dc, rect, fill);
-            return;
-        }
-        let _ = GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-        let _ = GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);
-
-        let mut path: *mut GpPath = std::ptr::null_mut();
-        if GdipCreatePath(FillModeAlternate, &mut path) == Status(0) && !path.is_null() {
-            let r = radius.clamp(1, (w.min(h) / 2).max(1));
-            let d = r * 2;
-            let (x, y) = (rect.left, rect.top);
-            let _ = GdipAddPathArcI(path, x, y, d, d, 180.0, 90.0);
-            let _ = GdipAddPathArcI(path, x + w - d - 1, y, d, d, 270.0, 90.0);
-            let _ = GdipAddPathArcI(path, x + w - d - 1, y + h - d - 1, d, d, 0.0, 90.0);
-            let _ = GdipAddPathArcI(path, x, y + h - d - 1, d, d, 90.0, 90.0);
-            let _ = GdipClosePathFigure(path);
-
-            let mut brush: *mut GpSolidFill = std::ptr::null_mut();
-            if GdipCreateSolidFill(argb(fill), &mut brush) == Status(0) && !brush.is_null() {
-                let _ = GdipFillPath(g, brush as *mut GpBrush, path);
-                let _ = GdipDeleteBrush(brush as *mut GpBrush);
-            }
-            if border != fill {
-                let mut pen: *mut GpPen = std::ptr::null_mut();
-                if GdipCreatePen1(argb(border), 1.0, UnitPixel, &mut pen) == Status(0)
-                    && !pen.is_null()
-                {
-                    let _ = GdipDrawPath(g, pen, path);
-                    let _ = GdipDeletePen(pen);
-                }
-            }
-            let _ = GdipDeletePath(path);
-        }
-        let _ = GdipDeleteGraphics(g);
-    }
-}
-
-/// Paints a CandyKit v3.0 button on the Win32 countdown warning card.
-pub fn draw_warning_btn(
-    dc: HDC,
-    rect: &RECT,
-    font: HFONT,
-    caption: &str,
-    p: &Palette,
-    danger: bool,
-    pressed: bool,
-) {
-    fill_rect(dc, rect, p.elevated);
-    let (fill, border, text_color) = if danger {
-        let bg = if pressed {
-            p.danger_pressed
-        } else {
-            p.danger_bg
-        };
-        (bg, bg, p.danger_text)
-    } else {
-        let bg = if pressed { p.border } else { p.surface };
-        (bg, p.border, p.text)
-    };
-    let radius = crate::dpi::scale(6).max(4);
-    fill_rounded_rect(dc, rect, radius, fill, border);
-
-    unsafe {
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, COLORREF(text_color));
-        let old = SelectObject(dc, HGDIOBJ(font.0));
-        let mut wide: Vec<u16> = caption.encode_utf16().collect();
-        let mut text_rect = *rect;
-        let _ = DrawTextW(
-            dc,
-            &mut wide,
-            &mut text_rect,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-        );
-        SelectObject(dc, old);
-    }
 }
 
 fn make_logfont(face: &str, size_px: f32, weight: i32) -> windows::Win32::Graphics::Gdi::LOGFONTW {

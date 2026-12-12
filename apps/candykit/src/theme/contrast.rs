@@ -55,7 +55,6 @@ pub fn refresh() -> bool {
 fn from_colors([bg, text, selected, selected_text]: [u32; 4]) -> Palette {
     Palette {
         window_bg: bg,
-        surface: bg,
         elevated: bg,
         hover_surface: bg,
         border: text,
@@ -63,8 +62,6 @@ fn from_colors([bg, text, selected, selected_text]: [u32; 4]) -> Palette {
         text2: text,
         muted: text,
         accent: selected,
-        danger_bg: selected,
-        danger_pressed: selected,
         danger_text: selected_text,
     }
 }
@@ -76,6 +73,6 @@ mod tests {
     fn high_contrast_uses_system_pairs() {
         let p = from_colors([1, 2, 3, 4]);
         assert_eq!((p.hover_surface, p.text), (1, 2));
-        assert_eq!((p.danger_bg, p.danger_text), (3, 4));
+        assert_eq!((p.accent, p.danger_text), (3, 4));
     }
 }

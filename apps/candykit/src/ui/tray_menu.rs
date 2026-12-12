@@ -577,12 +577,25 @@ fn apply_tray_window_chrome(ui: &Ui<'_>, dark: bool, take_foreground: bool) {
             std::mem::size_of::<i32>() as u32,
         );
         let round: u32 = 2; // DWMWCP_ROUND
-        let _ = DwmSetWindowAttribute(
+        let rounded = DwmSetWindowAttribute(
             hwnd,
             windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(33),
             &round as *const u32 as *const core::ffi::c_void,
             std::mem::size_of::<u32>() as u32,
-        );
+        )
+        .is_ok();
+        if !rounded {
+            // Windows 10 (no DWMWCP_ROUND): extend DWM frame 1px into the top
+            // client edge so the non-resizable borderless menu gets a native
+            // drop shadow without a 1px black bar (same pattern as Winc).
+            let margins = windows::Win32::UI::Controls::MARGINS {
+                cxLeftWidth: 0,
+                cxRightWidth: 0,
+                cyTopHeight: 1,
+                cyBottomHeight: 0,
+            };
+            let _ = windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea(hwnd, &margins);
+        }
         let border: u32 = if dark { 0x0040_332D } else { 0x00EC_E2DC };
         let _ = DwmSetWindowAttribute(
             hwnd,

@@ -274,19 +274,24 @@ pub fn build_cpui_theme(dark: bool, reduced_motion: bool) -> Theme {
     }
 }
 
-/// System-native font stack (no bundled CJK fonts; relies on Windows built-in
-/// Segoe UI Variable / Segoe UI / Microsoft YaHei UI & Cascadia Mono / Consolas).
+/// System-native font stack using direct paths / built-in `cpui-render` tables
+/// (never calling `FontSpec::Name`, which triggers a full `C:\Windows\Fonts`
+/// directory parse on Windows when file stems like `SegUIVar.ttf` / `msyh.ttc`
+/// do not match family names).
 pub fn candy_fonts() -> FontSet {
     let mut fonts = FontSet::default();
-    fonts.ui = vec![
-        FontSpec::Name("Segoe UI Variable".into()),
-        FontSpec::Name("Segoe UI".into()),
-        FontSpec::Name("Microsoft YaHei UI".into()),
-    ];
-    fonts.mono = vec![
-        FontSpec::Name("Cascadia Mono".into()),
-        FontSpec::Name("Consolas".into()),
-    ];
+    let dir = std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("windir"))
+        .map_or_else(
+            || std::path::PathBuf::from(r"C:\Windows"),
+            std::path::PathBuf::from,
+        )
+        .join("Fonts");
+    // Prefer Windows 11's variable Segoe UI by exact path (a single `stat`);
+    // on Windows 10 it is skipped immediately and falls through to
+    // `cpui-render`'s built-in `segoeui.ttf` + `msyh.ttc` + `CascadiaMono.ttf`
+    // / `consola.ttf` candidate tables.
+    fonts.ui = vec![FontSpec::Path(dir.join("SegUIVar.ttf"))];
     fonts.cjk_language = Some("zh-CN".into());
     fonts
 }

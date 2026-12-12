@@ -130,7 +130,7 @@ pub fn maybe_show_warning_preview() {
             action: "restart".into(),
             seconds: 10,
             once_date: None,
-            rule_id: "devtools-preview".into(),
+            rule_id: crate::t_pub("countdown_preview_rule"),
         };
         *crate::runtime::lock(&crate::automation::PENDING_ACTION) = Some(pending);
         unsafe {

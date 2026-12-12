@@ -40,11 +40,10 @@ use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, IDC_ARROW, KillTimer, LoadCursorW, LoadIconW, PostMessageW,
-    RegisterClassW, RegisterWindowMessageW, SC_MONITORPOWER, SMTO_ABORTIFHUNG, SW_HIDE,
-    SW_SHOWNOACTIVATE, SendMessageTimeoutW, SetTimer, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_DISPLAYCHANGE, WM_HOTKEY, WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE,
-    WM_SYSCOMMAND, WM_THEMECHANGED, WM_TIMECHANGE, WM_TIMER, WM_WTSSESSION_CHANGE, WNDCLASSW,
-    WS_OVERLAPPED,
+    RegisterClassW, RegisterWindowMessageW, SC_MONITORPOWER, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+    SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DISPLAYCHANGE, WM_HOTKEY, WM_POWERBROADCAST,
+    WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_SYSCOMMAND, WM_THEMECHANGED, WM_TIMECHANGE, WM_TIMER,
+    WM_WTSSESSION_CHANGE, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::{PCWSTR, w};
 
@@ -149,6 +148,8 @@ const STATUS_TIMER: usize = 1;
 const POWER_STATUS_TIMER: usize = 3;
 const LOCK_POLL_TIMER: usize = 4;
 const NOSLEEP_TIMED_TIMER: usize = 5;
+pub(crate) const IDLE_WARN_TIMER: usize = 6;
+pub(crate) const ACTION_WARN_TIMER: usize = 7;
 const BATTERY_POLL_TICKS: u32 = 120; // 250ms * 120 = 30s
 
 #[cfg(debug_assertions)]
@@ -167,7 +168,6 @@ static REGISTERED_LEGACY_SHOW_PANEL: AtomicU32 = AtomicU32::new(0);
 static DPI_SCALE: AtomicI32 = AtomicI32::new(96);
 
 static HIDDEN: AtomicIsize = AtomicIsize::new(0);
-pub static ACTION_WARN_HWND: AtomicIsize = AtomicIsize::new(0);
 pub static LOCK_NOTIFY_HWND: AtomicIsize = AtomicIsize::new(0);
 
 static IDLE_MS: AtomicI64 = AtomicI64::new(0);
@@ -455,11 +455,6 @@ fn main() {
     tray::set_tooltip(&t("status_exiting"));
     unsafe {
         let _ = SetThreadExecutionState(ES_CONTINUOUS);
-        for window in [warning::hwnd_of_warning(), hwnd(&ACTION_WARN_HWND)] {
-            if !window.is_invalid() {
-                let _ = ShowWindow(window, SW_HIDE);
-            }
-        }
     }
     finish_worker_on_ui_thread(theme_worker);
     ctx::finish_classic_restart();
@@ -536,12 +531,6 @@ fn create_system_windows() {
             hidden_proc,
             windows::Win32::UI::WindowsAndMessaging::WNDCLASS_STYLES(0),
         );
-        register_class(
-            instance,
-            w!("CandyKitIdleWarning"),
-            warning::warning_proc,
-            windows::Win32::UI::WindowsAndMessaging::CS_DROPSHADOW,
-        );
 
         let hidden = CreateWindowExW(
             WINDOW_EX_STYLE(0),
@@ -574,8 +563,6 @@ fn create_system_windows() {
             log_line("WTSRegisterSessionNotification failed; lock triggers disabled");
         }
 
-        warning::ensure_created();
-        popups::create();
         popups::lock_create();
     }
 }
@@ -675,6 +662,14 @@ unsafe extern "system" fn hidden_proc(
                 drain_classic_restart_result();
                 popups::poll();
                 popups::poll_escape();
+                LRESULT(0)
+            }
+            WM_TIMER if wparam.0 == IDLE_WARN_TIMER => {
+                warning::tick_warning();
+                LRESULT(0)
+            }
+            WM_TIMER if wparam.0 == ACTION_WARN_TIMER => {
+                popups::tick_action();
                 LRESULT(0)
             }
             WM_WTSSESSION_CHANGE => {
@@ -1431,79 +1426,6 @@ pub(crate) fn apply_stay_awake() {
     let previous = NOSLEEP_EXECUTION_ON.swap(effective, Ordering::SeqCst);
     if previous != effective {
         log_line(&format!("stay awake effective={effective}"));
-    }
-}
-
-// ---- FirstFrameGate (used by retained Win32 countdown warning cards) -----
-
-pub struct FirstFrameGate {
-    window: HWND,
-    cloaked: bool,
-    transitions_disabled: bool,
-}
-
-const DWMWA_TRANSITIONS_FORCED_DISABLED: u32 = 3;
-const DWMWA_CLOAK: u32 = 13;
-
-fn set_dwm_boolean(window: HWND, attribute: u32, enabled: bool) -> bool {
-    let value: u32 = if enabled { 1 } else { 0 };
-    unsafe {
-        windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-            window,
-            windows::Win32::Graphics::Dwm::DWMWINDOWATTRIBUTE(attribute as i32),
-            &value as *const u32 as *const core::ffi::c_void,
-            std::mem::size_of::<u32>() as u32,
-        )
-        .is_ok()
-    }
-}
-
-fn present_frame(window: HWND) {
-    use windows::Win32::Graphics::Gdi::{
-        InvalidateRect, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW,
-        REDRAW_WINDOW_FLAGS, RedrawWindow,
-    };
-    unsafe {
-        let _ = InvalidateRect(Some(window), None, false);
-        let _ = RedrawWindow(
-            Some(window),
-            None,
-            None,
-            REDRAW_WINDOW_FLAGS(
-                RDW_INVALIDATE.0 | RDW_ALLCHILDREN.0 | RDW_UPDATENOW.0 | RDW_FRAME.0,
-            ),
-        );
-    }
-}
-
-impl FirstFrameGate {
-    pub fn begin(window: HWND) -> Self {
-        let transitions_disabled = set_dwm_boolean(window, DWMWA_TRANSITIONS_FORCED_DISABLED, true);
-        let cloaked = set_dwm_boolean(window, DWMWA_CLOAK, true);
-        Self {
-            window,
-            cloaked,
-            transitions_disabled,
-        }
-    }
-
-    pub fn reveal_no_activate(self) {
-        self.reveal_with(SW_SHOWNOACTIVATE);
-    }
-
-    fn reveal_with(mut self, command: windows::Win32::UI::WindowsAndMessaging::SHOW_WINDOW_CMD) {
-        unsafe {
-            let _ = ShowWindow(self.window, command);
-            present_frame(self.window);
-            if self.cloaked {
-                let _ = set_dwm_boolean(self.window, DWMWA_CLOAK, false);
-                present_frame(self.window);
-            }
-            if self.transitions_disabled {
-                set_dwm_boolean(self.window, DWMWA_TRANSITIONS_FORCED_DISABLED, false);
-                self.transitions_disabled = false;
-            }
-        }
     }
 }
 

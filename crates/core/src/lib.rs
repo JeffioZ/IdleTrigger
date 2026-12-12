@@ -12,3 +12,5 @@ pub mod i18n;
 mod lz4;
 pub mod rule_document;
 mod toml_rules;
+
+pub use toml_edit::DocumentMut;
