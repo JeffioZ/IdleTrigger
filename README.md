@@ -1,14 +1,14 @@
 <div align="center">
 
-<p>
+<h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/logo-light.svg">
-    <img alt="CandyKit logo" src="docs/images/logo-light.svg" width="76" height="76">
+    <img alt="CandyKit logo" src="docs/images/logo-light.svg" width="80" height="80">
   </picture>
-</p>
-
-<h1>CandyKit</h1>
+  <br>
+  CandyKit
+</h1>
 
 <p><strong>Native Windows desktop utility &amp; power automation in one standalone EXE.</strong></p>
 
@@ -34,15 +34,15 @@
 
 ## ✨ At a Glance
 
-| | Capability | Built for |
-| --- | --- | --- |
-| ⚡ | **Stay Awake** | Keep downloads, renders, backups, and remote sessions running; timed presets (30m / 1h / 2h) expire automatically. |
-| ⏱️ | **Idle Monitoring** | Lock, sleep, hibernate, shut down, restart, or turn off the display after real keyboard and mouse inactivity. |
-| 🌗 | **Day / Night Theme** | Switch Windows light/dark mode by schedule or sunrise/sunset with a 24-hour solar timeline, optional wallpaper/cursor linkage, snooze, fullscreen pause, and Windows 11 theme repair. |
-| 🔁 | **Automatic Tasks** | Automate power states or system actions by process, schedule, lock/unlock, resume, or battery level using editable templates and an inline process picker. |
-| 📂 | **Context Menu+** | Copy full Explorer multi-selections in six formats and run custom single, per-item, or batch rules ([context-menu guide](docs/user-guide.md#explorer-context-menu)). |
-| ⌨️ | **Screen HUD** | Translucent desktop pill notices for Caps Lock, Num Lock, and Scroll Lock with a live preview stage and fullscreen hide. |
-| 🔄 | **Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; confirm once to download, verify with SHA-256, and restart. |
+| Capability | Built for |
+| --- | --- |
+| ⚡&nbsp;**Stay&nbsp;Awake** | Keep downloads, renders, backups, and remote sessions running; timed presets (30m / 1h / 2h) expire automatically. |
+| ⏱️&nbsp;**Idle&nbsp;Monitoring** | Lock, sleep, hibernate, shut down, restart, or turn off the display after real keyboard and mouse inactivity. |
+| 🌗&nbsp;**Day&nbsp;/&nbsp;Night&nbsp;Theme** | Switch Windows light/dark mode by schedule or sunrise/sunset with a 24-hour solar timeline, optional wallpaper/cursor linkage, snooze, fullscreen pause, and Windows 11 theme repair. |
+| 🔁&nbsp;**Automatic&nbsp;Tasks** | Automate power states or system actions by process, schedule, lock/unlock, resume, or battery level using editable templates and an inline process picker. |
+| 📂&nbsp;**Context&nbsp;Menu+** | Copy full Explorer multi-selections in six formats and run custom single, per-item, or batch rules ([context-menu guide](docs/user-guide.md#explorer-context-menu)). |
+| ⌨️&nbsp;**Screen&nbsp;HUD** | Translucent desktop pill notices for Caps Lock, Num Lock, and Scroll Lock with a live preview stage and fullscreen hide. |
+| 🔄&nbsp;**Self-Update** | Quiet background checks with on-demand checks from the tray or Settings; confirm once to download, verify with SHA-256, and restart. |
 
 **Lightweight and self-contained:** CandyKit is a single standalone native Windows EXE built with Rust and [`cpui`](https://github.com/DEEIX-AI/cpui). It uses system fonts only and needs no installer, background service, WebView, simulated input, or extra runtime. All settings stay in a readable TOML file inside `%LOCALAPPDATA%\CandyKit`.
 
