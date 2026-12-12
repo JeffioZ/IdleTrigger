@@ -1,5 +1,13 @@
 <div align="center">
 
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/logo-light.svg">
+    <img alt="CandyKit 徽标" src="docs/images/logo-light.svg" width="76" height="76">
+  </picture>
+</p>
+
 <h1>CandyKit</h1>
 
 <p><strong>轻量级原生 Windows 桌面效率与电源自动化工具，一个 EXE 即可使用。</strong></p>

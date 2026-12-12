@@ -1,5 +1,13 @@
 <div align="center">
 
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/logo-light.svg">
+    <img alt="CandyKit logo" src="docs/images/logo-light.svg" width="76" height="76">
+  </picture>
+</p>
+
 <h1>CandyKit</h1>
 
 <p><strong>Native Windows desktop utility &amp; power automation in one standalone EXE.</strong></p>
